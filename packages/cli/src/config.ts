@@ -1,5 +1,5 @@
 import { join } from "path";
-import type { HarnessAdapter, CreateRole } from "@loom/core";
+import type { HarnessAdapter, CreateRole, ReasoningEngine } from "@loom/core";
 import type { EmbedFn } from "@loom/store-lance";
 
 export interface LoomConfig {
@@ -12,6 +12,7 @@ export interface LoomConfig {
   roles?: CreateRole[];
   harnessAdapters?: Record<string, HarnessAdapter>;
   embed?: EmbedFn;
+  reasoning?: ReasoningEngine;
 }
 
 export async function loadConfig(workingDir: string): Promise<LoomConfig> {

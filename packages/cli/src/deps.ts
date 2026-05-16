@@ -36,7 +36,7 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
   const configAdapters = config.harnessAdapters ? Object.entries(config.harnessAdapters) : [];
   const harnessAdapters = new Map([...builtinAdapters, ...configAdapters]);
 
-  const reasoning = new ClaudeCliReasoningEngine("claude", workingDir, roles, {
+  const reasoning = config.reasoning ?? new ClaudeCliReasoningEngine("claude", workingDir, roles, {
     ...(config.testCommand !== undefined && { testCommand: config.testCommand }),
     ...(config.maxIterations !== undefined && { maxIterations: config.maxIterations }),
     ...(config.defaultModelId !== undefined && { defaultModelId: config.defaultModelId }),

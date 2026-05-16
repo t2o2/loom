@@ -1,5 +1,5 @@
 import { spawn } from "child_process";
-import type { ReasoningEngine, OrchestratorObservation, OrchestratorTool, Role } from "@loom/core";
+import type { ReasoningEngine, OrchestratorObservation, AnyTool, Role } from "@loom/core";
 import { OrchestratorToolSchema } from "@loom/core";
 
 function runClaude(
@@ -155,7 +155,7 @@ export class ClaudeCliReasoningEngine implements ReasoningEngine {
     this.systemPrompt = buildSystemPrompt(config, roles);
   }
 
-  async decide(obs: OrchestratorObservation): Promise<OrchestratorTool> {
+  async decide(obs: OrchestratorObservation): Promise<AnyTool> {
     let correctionNote = "";
     let lastError: Error | null = null;
 

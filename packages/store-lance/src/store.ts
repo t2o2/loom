@@ -13,6 +13,7 @@ interface LanceRow {
   vector: number[];
 }
 
+// TODO: infer dimension from first embedding to support non-768-dim models
 const EMBEDDING_DIM = 768;
 
 export async function simpleEmbedding(text: string): Promise<number[]> {

@@ -1,17 +1,8 @@
 import { z } from "zod";
-import { HarnessTypeSchema } from "../harness/types.js";
+import { HarnessSpecSchema } from "../harness/types.js";
 import { ModelConfigSchema } from "../model/types.js";
 import { SessionSpecSchema } from "../session/types.js";
 import { ContextSpecSchema, ContextKindSchema } from "../context/types.js";
-
-// Harness spec inline (mirrors HarnessSpecSchema but defined here for the tool payload)
-const HarnessToolSpecSchema = z.object({
-  type: HarnessTypeSchema,
-  workingDir: z.string(),
-  executablePath: z.string().optional(),
-  dockerImage: z.string().optional(),
-  env: z.record(z.string()).optional(),
-});
 
 // Model spec allows modelId to be absent when roleId provides it
 const ModelToolSpecSchema = ModelConfigSchema.extend({
@@ -22,7 +13,7 @@ export const LaunchAgentToolSchema = z.object({
   tool: z.literal("launch_agent"),
   agentId: z.string().describe("Unique ID for this agent instance"),
   task: z.string().describe("The task to give the agent"),
-  harness: HarnessToolSpecSchema,
+  harness: HarnessSpecSchema,
   model: ModelToolSpecSchema,
   session: SessionSpecSchema,
   context: ContextSpecSchema.default({ scope: "project" }),

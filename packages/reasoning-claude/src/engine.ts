@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { ReasoningEngine, OrchestratorObservation, OrchestratorTool, Role } from "@loom/core";
+import type { ReasoningEngine, OrchestratorObservation, AnyTool, Role } from "@loom/core";
 import { OrchestratorToolSchema } from "@loom/core";
 import { buildAnthropicTools } from "./tools-to-anthropic.js";
 
@@ -68,6 +68,8 @@ function buildObservationMessage(obs: OrchestratorObservation): string {
           return `  [result] ${e.agentId} exit=${e.exitCode}: ${e.summary.slice(0, 300)}`;
         case "user_message":
           return `  [user] ${e.content}`;
+        case "agent_question":
+          return `  [question] ${e.agentId}: ${e.question}`;
       }
     }),
   ];
@@ -95,7 +97,7 @@ export class ClaudeReasoningEngine implements ReasoningEngine {
     this.systemPrompt = SYSTEM_PROMPT_BASE + buildRolesSection(roles);
   }
 
-  async decide(obs: OrchestratorObservation): Promise<OrchestratorTool> {
+  async decide(obs: OrchestratorObservation): Promise<AnyTool> {
     const userContent = buildObservationMessage(obs);
     this.history.push({ role: "user", content: userContent });
 

@@ -1,6 +1,6 @@
 import * as readline from "readline";
 import { randomUUID } from "crypto";
-import type { SessionEvent, HarnessType } from "@loom/core";
+import type { SessionEvent } from "@loom/core";
 import { makeLoomDeps } from "../deps.js";
 import { printBanner, printEvent } from "../printer.js";
 
@@ -12,7 +12,7 @@ const DIM = "\x1b[2m";
 export async function cmdChat(task: string): Promise<void> {
   const { sessionStore, orchestratorDeps, config } = await makeLoomDeps();
 
-  const harnessType = (config.defaultHarnessType ?? "claude-code") as HarnessType;
+  const harnessType = config.defaultHarnessType ?? "claude-code";
   const adapter = orchestratorDeps.harnessAdapters.get(harnessType);
   if (!adapter) {
     console.error(`No adapter for harness type "${harnessType}". Set defaultHarnessType in loom.config.js.`);
