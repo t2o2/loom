@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CreateRole } from "@loom/core";
 import { SqliteRoleStore } from "./role-store.js";
+
+const FIXTURE_ROLES: CreateRole[] = [
+  { id: "implementer", name: "Implementer", systemPrompt: "Implement code." },
+  { id: "reviewer", name: "Reviewer", systemPrompt: "Review code.", allowedTools: ["Read"] },
+  { id: "planner", name: "Planner", systemPrompt: "Plan tasks.", allowedTools: ["Read"] },
+  { id: "researcher", name: "Researcher", systemPrompt: "Research code." },
+];
 
 let store: SqliteRoleStore;
 
@@ -12,21 +20,21 @@ afterEach(() => {
 });
 
 describe("seedDefaults", () => {
-  it("inserts 8 default roles", async () => {
-    await store.seedDefaults();
+  it("inserts provided roles", async () => {
+    await store.seedDefaults(FIXTURE_ROLES);
     const roles = await store.list();
-    expect(roles).toHaveLength(8);
+    expect(roles).toHaveLength(4);
   });
 
   it("is idempotent — calling twice does not duplicate", async () => {
-    await store.seedDefaults();
-    await store.seedDefaults();
+    await store.seedDefaults(FIXTURE_ROLES);
+    await store.seedDefaults(FIXTURE_ROLES);
     const roles = await store.list();
-    expect(roles).toHaveLength(8);
+    expect(roles).toHaveLength(4);
   });
 
   it("seeds expected role ids", async () => {
-    await store.seedDefaults();
+    await store.seedDefaults(FIXTURE_ROLES);
     const ids = (await store.list()).map((r) => r.id);
     expect(ids).toContain("implementer");
     expect(ids).toContain("reviewer");
@@ -35,7 +43,7 @@ describe("seedDefaults", () => {
   });
 
   it("seeds roles without hard-coded modelId", async () => {
-    await store.seedDefaults();
+    await store.seedDefaults(FIXTURE_ROLES);
     const implementer = await store.get("implementer");
     const reviewer = await store.get("reviewer");
     expect(implementer?.modelId).toBeUndefined();

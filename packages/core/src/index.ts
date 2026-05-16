@@ -1,6 +1,5 @@
 export * from "./role/types.js";
 export * from "./role/ports.js";
-export * from "./role/defaults.js";
 export * from "./session/types.js";
 export * from "./session/ports.js";
 export * from "./session/logic.js";
@@ -14,4 +13,3 @@ export * from "./orchestrator/tools.js";
 export * from "./orchestrator/schema.js";
 export * from "./orchestrator/ports.js";
 export * from "./orchestrator/loop.js";
-export * from "./orchestrator/worktree.js";

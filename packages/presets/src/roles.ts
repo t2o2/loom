@@ -1,4 +1,4 @@
-import type { CreateRole } from "./types.js";
+import type { CreateRole } from "@loom/core";
 
 export const DEFAULT_ROLES: CreateRole[] = [
   {

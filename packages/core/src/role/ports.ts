@@ -6,5 +6,4 @@ export interface RoleStore {
   list(): Promise<Role[]>;
   update(id: string, patch: Partial<Omit<CreateRole, "id">>): Promise<Role>;
   delete(id: string): Promise<void>;
-  seedDefaults(): Promise<void>;
 }

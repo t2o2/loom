@@ -9,8 +9,6 @@ import type { HarnessSpec, AgentHandle } from "../harness/types.js";
 import type { ModelConfig } from "../model/types.js";
 import type { SessionEvent } from "../session/types.js";
 import { forkSession } from "../session/logic.js";
-import { GitSourceControl } from "./worktree.js";
-import { randomUUID } from "crypto";
 
 export interface OrchestratorDeps {
   reasoning: ReasoningEngine;
@@ -20,7 +18,10 @@ export interface OrchestratorDeps {
   roleStore?: RoleStore;
   commandRunner?: CommandRunner;
   defaultModelId?: string;
+  /** Provide a SourceControl implementation (e.g. GitSourceControl from @loom/source-git). Omit to disable isolation. */
   sourceControl?: SourceControl;
+  /** Override the default crypto.randomUUID for generating session/context IDs. */
+  generateId?: () => string;
   customToolHandlers?: Map<string, CustomToolHandler>;
 }
 
@@ -38,11 +39,12 @@ export async function runOrchestrator(
 ): Promise<string> {
   const { reasoning, sessionStore, contextStore, harnessAdapters } = deps;
   const maxIterations = opts.maxIterations ?? 20;
-  const workingDir = opts.workingDir ?? process.cwd();
+  const workingDir = opts.workingDir ?? ".";
   const onEvent = opts.onEvent;
-  const sourceControl = deps.sourceControl ?? new GitSourceControl();
+  const sourceControl = deps.sourceControl ?? null;
+  const generateId = deps.generateId ?? (() => crypto.randomUUID());
 
-  const sessionId = opts.sessionId ?? randomUUID();
+  const sessionId = opts.sessionId ?? generateId();
   if (!opts.sessionId) {
     await sessionStore.createSession(sessionId, task);
   }
@@ -83,6 +85,7 @@ export async function runOrchestrator(
         onEvent,
         defaultModelId: deps.defaultModelId,
         sourceControl,
+        generateId,
         customToolHandlers: deps.customToolHandlers,
       });
 
@@ -117,7 +120,8 @@ interface ExecutionContext {
   commandRunner: CommandRunner | undefined;
   onEvent: ((event: SessionEvent) => void) | undefined;
   defaultModelId: string | undefined;
-  sourceControl: SourceControl;
+  sourceControl: SourceControl | null;
+  generateId: () => string;
   customToolHandlers: Map<string, CustomToolHandler> | undefined;
 }
 
@@ -152,7 +156,7 @@ async function executeBuiltinTool(
   const {
     orchestratorSessionId, workingDir, sessionStore, contextStore,
     harnessAdapters, roleStore, activeAgents, agentWorktrees, agentSummaries,
-    commandRunner, onEvent, sourceControl,
+    commandRunner, onEvent, sourceControl, generateId,
   } = ctx;
 
   switch (decision.tool) {
@@ -210,7 +214,7 @@ async function executeBuiltinTool(
         }
       }
 
-      const isolation = await sourceControl.createIsolation(workingDir, decision.agentId);
+      const isolation = sourceControl ? await sourceControl.createIsolation(workingDir, decision.agentId) : null;
       const agentWorkDir = isolation?.path ?? workingDir;
       if (isolation) {
         agentWorktrees.set(decision.agentId, isolation);
@@ -288,6 +292,10 @@ async function executeBuiltinTool(
         await emit({ type: "error", agentId: decision.agentId, message: `merge_agent_work: no isolated workspace for agent`, timestamp: Date.now() }, ctx);
         break;
       }
+      if (!sourceControl) {
+        await emit({ type: "error", agentId: decision.agentId, message: `merge_agent_work: no SourceControl configured`, timestamp: Date.now() }, ctx);
+        break;
+      }
       const { merged, output } = await sourceControl.mergeIsolation(workingDir, isolation, decision.commitMessage);
       if (merged) {
         await emit({ type: "text_output", agentId: decision.agentId, content: `Merged agent ${decision.agentId} work: ${output}`, timestamp: Date.now() }, ctx);
@@ -334,7 +342,7 @@ async function executeBuiltinTool(
 
     case "store_context": {
       await contextStore.store({
-        id: randomUUID(),
+        id: generateId(),
         sessionId: decision.sessionId,
         kind: decision.kind,
         content: decision.content,

@@ -1,6 +1,5 @@
 import Database from "better-sqlite3";
 import type { RoleStore, Role, CreateRole } from "@loom/core";
-import { DEFAULT_ROLES } from "@loom/core";
 
 interface RoleRow {
   id: string;
@@ -137,7 +136,7 @@ export class SqliteRoleStore implements RoleStore {
     this.db.prepare<string>("DELETE FROM roles WHERE id = ?").run(id);
   }
 
-  async seedDefaults(): Promise<void> {
+  async seedDefaults(roles: CreateRole[]): Promise<void> {
     const insert = this.db.prepare(
       `INSERT OR IGNORE INTO roles
          (id, name, system_prompt, allowed_tools, disallowed_tools, model_id, temperature, docker_image, created_at, updated_at)
@@ -146,7 +145,7 @@ export class SqliteRoleStore implements RoleStore {
 
     const now = Date.now();
     this.db.transaction(() => {
-      for (const role of DEFAULT_ROLES) {
+      for (const role of roles) {
         insert.run(
           role.id,
           role.name,

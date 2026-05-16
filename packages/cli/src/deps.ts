@@ -5,7 +5,6 @@ import { randomUUID } from "crypto";
 import type { HarnessAdapter, OrchestratorDeps } from "@loom/core";
 import { ClaudeCodeAdapter } from "@loom/harness-claude";
 import { CodexAdapter, OpenCodeAdapter, PiAdapter } from "@loom/harness-oss";
-import { ClaudeCliReasoningEngine } from "@loom/reasoning-claude";
 import { SqliteSessionStore, SqliteRoleStore } from "@loom/store-sqlite";
 import { LanceContextStore } from "@loom/store-lance";
 import { GitSourceControl } from "@loom/source-git";
@@ -18,7 +17,7 @@ export interface LoomDeps {
   sessionStore: SqliteSessionStore;
   roleStore: SqliteRoleStore;
   dataDir: string;
-  config: LoomConfig;
+  config: Partial<LoomConfig>;
 }
 
 export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps> {
@@ -45,12 +44,20 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
   const configAdapters = config.harnessAdapters ? Object.entries(config.harnessAdapters) : [];
   const harnessAdapters = new Map([...builtinAdapters, ...configAdapters]);
 
-  const reasoning = config.reasoning ?? new ClaudeCliReasoningEngine("claude", workingDir, roles, {
-    ...(config.testCommand !== undefined && { testCommand: config.testCommand }),
-    ...(config.maxIterations !== undefined && { maxIterations: config.maxIterations }),
-    ...(config.defaultModelId !== undefined && { defaultModelId: config.defaultModelId }),
-    ...(config.defaultHarnessType !== undefined && { defaultHarnessType: config.defaultHarnessType }),
-  });
+  const reasoningConfig = config.reasoning;
+  if (!reasoningConfig) {
+    throw new Error(
+      "No reasoning engine configured.\n\n" +
+      "Add a loom.config.js to your project with a reasoning engine:\n\n" +
+      "  import { ClaudeCliReasoningEngine } from \"@loom/reasoning-claude\";\n" +
+      "  export default {\n" +
+      "    reasoning: (roles) => new ClaudeCliReasoningEngine(\"claude\", process.cwd(), roles, {\n" +
+      "      defaultModelId: \"claude-sonnet-4-6\",\n" +
+      "    }),\n" +
+      "  };\n",
+    );
+  }
+  const reasoning = typeof reasoningConfig === "function" ? reasoningConfig(roles) : reasoningConfig;
   const commandRunner = new ProcessCommandRunner();
   const sourceControl = new GitSourceControl();
 
