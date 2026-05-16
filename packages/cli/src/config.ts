@@ -1,6 +1,26 @@
 import { join } from "path";
+import { readFile } from "fs/promises";
 import type { HarnessAdapter, CreateRole, ReasoningEngine, Role } from "@loom/core";
 import type { EmbedFn } from "@loom/store-lance";
+
+/**
+ * Declarative reasoning engine descriptor for JSON config files.
+ * The engine name is resolved at runtime via the reasoning registry.
+ */
+export interface ReasoningJsonConfig {
+  /** Engine identifier, resolved by the reasoning registry (e.g. "claude-cli"). */
+  engine: string;
+  /** Path to the CLI binary (engine-specific). */
+  cliPath?: string;
+  /** Default model ID passed to the engine. */
+  defaultModelId?: string;
+  /** Default harness type. */
+  defaultHarnessType?: string;
+  /** Test command override. */
+  testCommand?: string;
+  /** Max orchestrator iterations. */
+  maxIterations?: number;
+}
 
 export interface LoomConfig {
   dataDir?: string;
@@ -15,25 +35,34 @@ export interface LoomConfig {
   /**
    * The reasoning engine that drives the orchestrator.
    *
-   * Pass a ReasoningEngine instance directly, or a factory function that
-   * receives the loaded roles (useful for role-aware engines like
-   * ClaudeCliReasoningEngine). Required — Loom has no built-in default.
+   * Accepts three forms:
+   * 1. A `ReasoningJsonConfig` object (for loom.config.json):
+   *      `{ "engine": "claude-cli", "defaultModelId": "claude-sonnet-4-6" }`
+   * 2. A `ReasoningEngine` instance (for loom.config.js):
+   *      `new ClaudeCliReasoningEngine(...)`
+   * 3. A factory function `(roles) => ReasoningEngine` (for loom.config.js):
+   *      `(roles) => new ClaudeCliReasoningEngine("claude", process.cwd(), roles, { ... })`
    *
-   * @example
-   * import { ClaudeCliReasoningEngine } from "@loom/reasoning-claude";
-   * export default {
-   *   reasoning: (roles) => new ClaudeCliReasoningEngine("claude", process.cwd(), roles, {
-   *     defaultModelId: "claude-sonnet-4-6",
-   *   }),
-   * };
+   * Required — Loom has no built-in default.
    */
-  reasoning: ReasoningEngine | ((roles: Role[]) => ReasoningEngine);
+  reasoning: ReasoningJsonConfig | ReasoningEngine | ((roles: Role[]) => ReasoningEngine);
 }
 
 export async function loadConfig(workingDir: string): Promise<Partial<LoomConfig>> {
-  const configPath = join(workingDir, "loom.config.js");
+  // 1. Try loom.config.json (pure JSON)
+  const jsonPath = join(workingDir, "loom.config.json");
   try {
-    const mod = (await import(configPath)) as { default?: Partial<LoomConfig> } | Partial<LoomConfig>;
+    const raw = await readFile(jsonPath, "utf-8");
+    const cfg = JSON.parse(raw) as Partial<LoomConfig>;
+    return cfg ?? {};
+  } catch {
+    // Not found or invalid — fall through
+  }
+
+  // 2. Try loom.config.js (JS module)
+  const jsPath = join(workingDir, "loom.config.js");
+  try {
+    const mod = (await import(jsPath)) as { default?: Partial<LoomConfig> } | Partial<LoomConfig>;
     const cfg = "default" in mod && mod.default ? mod.default : (mod as Partial<LoomConfig>);
     return cfg ?? {};
   } catch {

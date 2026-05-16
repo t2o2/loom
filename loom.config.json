@@ -1,0 +1,6 @@
+{
+  "reasoning": {
+    "engine": "claude-cli",
+    "defaultModelId": "claude-sonnet-4-6"
+  }
+}
