@@ -1,6 +1,6 @@
 {
   "name": "@loom/presets",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -19,5 +19,23 @@
   },
   "devDependencies": {
     "typescript": "^5.5.0"
-  }
+  },
+  "description": "Default role definitions for Loom",
+  "license": "MIT",
+  "author": "t2o2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/t2o2/loom.git",
+    "directory": "packages/presets"
+  },
+  "homepage": "https://github.com/t2o2/loom#readme",
+  "bugs": {
+    "url": "https://github.com/t2o2/loom/issues"
+  },
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "orchestrator",
+    "loom"
+  ]
 }

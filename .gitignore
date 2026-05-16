@@ -1,9 +1,42 @@
+# Dependencies
 node_modules/
+
+# Build output
 dist/
+
+# Source maps
 *.js.map
 *.d.ts.map
+
+# OS files
 .DS_Store
-*.lancedb/
-*.db
+Thumbs.db
+
+# Environment
 .env
+.env.*
+!.env.example
+
+# Database files
+*.db
+*.db-journal
+*.sqlite
+
+# LanceDB
+*.lancedb/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+*.log
+npm-debug.log*
+
+# Coverage
+coverage/
+
+# Local config (project-specific overrides)
 packages/cli/loom.config.js

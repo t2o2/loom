@@ -1,7 +1,26 @@
 {
   "name": "loom",
+  "version": "0.1.0",
   "private": true,
-  "version": "0.0.1",
+  "description": "A meta-orchestrator for coding agents",
+  "license": "MIT",
+  "author": "t2o2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/t2o2/loom.git"
+  },
+  "homepage": "https://github.com/t2o2/loom#readme",
+  "bugs": {
+    "url": "https://github.com/t2o2/loom/issues"
+  },
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "orchestrator",
+    "claude",
+    "codex",
+    "multi-agent"
+  ],
   "engines": {
     "node": ">=20",
     "pnpm": ">=9"

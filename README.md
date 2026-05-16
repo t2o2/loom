@@ -1,5 +1,7 @@
 # Loom
 
+[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
 A meta-orchestrator for coding agents. Loom doesn't implement a coding agent — it orchestrates existing ones (Claude Code, Codex, OpenCode, Pi) using four composable primitives.
 
 ## Install
@@ -19,9 +21,12 @@ In your project root, create `loom.config.json`:
 
 ```json
 {
+  "models": {
+    "advisor": "claude-opus-4-6",
+    "implementer": "claude-sonnet-4-6"
+  },
   "reasoning": {
-    "engine": "claude-cli",
-    "defaultModelId": "claude-sonnet-4-6"
+    "engine": "claude-cli"
   }
 }
 ```
@@ -32,8 +37,13 @@ For advanced setups (custom roles, allowlists, embedding functions), use `loom.c
 import { ClaudeCliReasoningEngine } from "@loom/reasoning-claude";
 
 export default {
+  models: {
+    advisor: "claude-opus-4-6",
+    implementer: "claude-sonnet-4-6",
+  },
   reasoning: (roles) => new ClaudeCliReasoningEngine("claude", process.cwd(), roles, {
-    defaultModelId: "claude-sonnet-4-6",
+    advisorModelId: "claude-opus-4-6",
+    defaultAgentModelId: "claude-sonnet-4-6",
   }),
   allowedModelIds: ["claude-sonnet-4-6", "claude-opus-4-6"],
   allowedHarnessTypes: ["claude-code"],
@@ -64,15 +74,17 @@ loom resume abc12345
 |---|---|---|
 | `reasoning` | `object \| ReasoningEngine \| function` | **Required.** The reasoning engine that drives the orchestrator. |
 | `reasoning.engine` | `string` | Engine name (JSON config only). Use `"claude-cli"`. |
-| `reasoning.defaultModelId` | `string` | Default model for the reasoning engine. |
+| `models.advisor` | `string` | Model used by the orchestrator for smart advice/planning decisions. |
+| `models.implementer` | `string` | Default model used by launched heavy-lifting implementation agents. |
+| `reasoning.defaultModelId` | `string` | Deprecated alias for `models.advisor` (also used as an implementation fallback for old configs). |
 | `reasoning.defaultHarnessType` | `string` | Default harness type for launched agents. |
 | `reasoning.testCommand` | `string` | Test command passed to the reasoning engine's system prompt. |
 | `reasoning.maxIterations` | `number` | Max orchestrator loop iterations. |
-| `defaultModelId` | `string` | Fallback model ID for agents that don't specify one. |
+| `defaultModelId` | `string` | Deprecated alias for `models.implementer`; fallback model ID for agents that don't specify one. |
 | `allowedModelIds` | `string[]` | If set, only these model IDs may be used. Unlisted models are rejected. |
 | `allowedHarnessTypes` | `string[]` | If set, only these harness types may be used. Unlisted types are rejected. |
 | `dataDir` | `string` | Directory for persisted data. Defaults to `~/.loom`. |
-| `seedFiles` | `string[]` | Files to seed into context on first run. Defaults to `["README.md", "PLAN.md"]`. |
+| `seedFiles` | `string[]` | Files to seed into context on first run. Defaults to `["README.md"]`. |
 | `testCommand` | `string` | Default test command for the `run_tests` tool. |
 | `maxIterations` | `number` | Max orchestrator loop iterations (default: 20). |
 | `roles` | `CreateRole[]` | Custom role presets. |
@@ -85,7 +97,8 @@ Use `allowedModelIds` and `allowedHarnessTypes` to restrict what the orchestrato
 
 ```json
 {
-  "reasoning": { "engine": "claude-cli", "defaultModelId": "claude-sonnet-4-6" },
+  "models": { "advisor": "claude-opus-4-6", "implementer": "claude-sonnet-4-6" },
+  "reasoning": { "engine": "claude-cli" },
   "allowedModelIds": ["claude-sonnet-4-6"],
   "allowedHarnessTypes": ["claude-code", "pi"]
 }
@@ -145,4 +158,19 @@ pnpm lint          # eslint
 
 ## Architecture
 
-See [PLAN.md](./PLAN.md) for the full architecture: four primitives (Context, Session, Harness, Model), design decisions, and implementation phases.
+Loom is built on four composable primitives:
+
+- **Harness** — the coding agent being orchestrated (Claude Code, Codex, OpenCode, Pi, etc.). Each harness wraps a different agent's CLI/protocol so Loom can launch and communicate with it uniformly.
+- **Session** — the conversation history between the orchestrator and an agent. Sessions are portable across models, so you can pick up a conversation on a different LLM without losing context.
+- **Context** — reusable snapshots of coding state (useful code, prior solutions, working patterns) that can be injected into future sessions. Think of them as living skills — real coding content that needs refreshing over time but carries valuable knowledge for solving problems.
+- **Model** — the LLM driving each agent (e.g. `claude-opus-4-6`, `claude-sonnet-4-6`). Models can be swapped independently of the harness and session.
+
+The orchestrator loop in `@loom/core` uses dependency injection through port interfaces, making each component pluggable and testable in isolation.
+
+## Contributing
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup and contribution guidelines.
+
+## License
+
+[MIT](./LICENSE) © t2o2
