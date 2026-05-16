@@ -197,6 +197,41 @@ function OrchestratorDetailPanel({ task, iterationCount, agents, onClose }: {
   );
 }
 
+function MessageInput({ sessionId, onSend, disabled }: {
+  sessionId: string;
+  onSend: (sessionId: string, content: string) => void;
+  disabled: boolean;
+}) {
+  const [msg, setMsg] = useState("");
+
+  function handleSend() {
+    if (msg.trim()) {
+      onSend(sessionId, msg.trim());
+      setMsg("");
+    }
+  }
+
+  return (
+    <div className="shrink-0 border-t border-gray-700 bg-gray-800 p-3 flex gap-2">
+      <input
+        className="flex-1 rounded bg-gray-700 px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
+        placeholder="Message orchestrator…"
+        value={msg}
+        onChange={(e) => setMsg(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) handleSend(); }}
+        disabled={disabled}
+      />
+      <button
+        className="rounded bg-blue-600 px-3 py-2 text-sm text-white hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        onClick={handleSend}
+        disabled={disabled || !msg.trim()}
+      >
+        Send
+      </button>
+    </div>
+  );
+}
+
 function EventRow({ event, onSelectAgent }: {
   event: SessionEvent;
   onSelectAgent: (agentId: string) => void;
@@ -252,6 +287,10 @@ export function App() {
 
   function killAgent(agentId: string) {
     send({ type: "kill_agent", agentId });
+  }
+
+  function sendUserMessage(sessionId: string, content: string) {
+    send({ type: "user_message", sessionId, content });
   }
 
   function selectAgent(agentId: string) {
@@ -380,6 +419,13 @@ export function App() {
               )}
             </div>
           </main>
+          {snapshot && (
+            <MessageInput
+              sessionId={snapshot.sessionId}
+              onSend={sendUserMessage}
+              disabled={!connected}
+            />
+          )}
         </div>
       </div>
     </div>
