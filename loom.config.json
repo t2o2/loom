@@ -1,10 +1,10 @@
 {
   "models": {
-    "advisor": "glm-5.1",
-    "implementer": "glm-air"
+    "advisor": "claude-opus-4-6",
+    "implementer": "claude-sonnet-4-6"
   },
   "reasoning": {
-    "engine": "zai",
+    "engine": "claude-cli",
     "testCommand": "pnpm test"
   },
   "seedFiles": ["README.md", "PLAN.md"]

@@ -17,6 +17,9 @@ Thumbs.db
 .env.*
 !.env.example
 
+# Loom runtime data directory
+.loom/
+
 # Database files
 *.db
 *.db-journal

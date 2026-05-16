@@ -1,6 +1,5 @@
 import { resolve } from "path";
-import { homedir } from "os";
-import { mkdirSync } from "fs";
+import { mkdirSync, existsSync, readFileSync, writeFileSync } from "fs";
 import { randomUUID } from "crypto";
 import type { HarnessAdapter, OrchestratorDeps, ReasoningEngine } from "@loom/core";
 import { ClaudeCodeAdapter } from "@loom/harness-claude";
@@ -12,6 +11,21 @@ import { DEFAULT_ROLES } from "@loom/presets";
 import { ProcessCommandRunner } from "./command-runner.js";
 import { loadConfig, type LoomConfig, type ReasoningJsonConfig } from "./config.js";
 import { resolveReasoning } from "./reasoning-registry.js";
+
+function ensureLoomGitignore(projectRoot: string): void {
+  if (!existsSync(resolve(projectRoot, ".git"))) return;
+  const gitignorePath = resolve(projectRoot, ".gitignore");
+  let content = "";
+  try {
+    content = readFileSync(gitignorePath, "utf-8");
+  } catch {
+    // File doesn't exist yet
+  }
+  const lines = content.split("\n");
+  if (lines.some((l) => l.trim() === ".loom/")) return;
+  const suffix = content === "" || content.endsWith("\n") ? ".loom/\n" : "\n.loom/\n";
+  writeFileSync(gitignorePath, content + suffix);
+}
 
 export interface LoomDeps {
   orchestratorDeps: OrchestratorDeps;
@@ -26,8 +40,9 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
 
   const dataDir = process.env.LOOM_DATA_DIR
     ?? config.dataDir
-    ?? resolve(homedir(), ".loom");
+    ?? resolve(workingDir, ".loom");
   mkdirSync(dataDir, { recursive: true });
+  ensureLoomGitignore(workingDir);
 
   const sessionStore = new SqliteSessionStore(resolve(dataDir, "sessions.db"));
   const contextStore = new LanceContextStore(resolve(dataDir, "context.lance"), config.embed ?? simpleEmbedding);

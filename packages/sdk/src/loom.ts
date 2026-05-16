@@ -1,7 +1,6 @@
 import { randomUUID } from "crypto";
 import { mkdirSync } from "fs";
 import { resolve } from "path";
-import { homedir } from "os";
 import {
   runOrchestrator,
   type OrchestratorDeps,
@@ -22,7 +21,7 @@ import { SqliteSessionStore, SqliteRoleStore } from "@loom/store-sqlite";
 import { LanceContextStore, type EmbedFn } from "@loom/store-lance";
 
 export interface LoomOptions {
-  /** Directory for persisted sessions, roles, and context. Defaults to ~/.loom */
+  /** Directory for persisted sessions, roles, and context. Defaults to .loom/ in the current working directory. */
   dataDir?: string;
   /** Fallback model ID for agents that don't specify one */
   defaultModelId?: string;
@@ -86,7 +85,7 @@ export interface LoomInstance {
  * ```
  */
 export async function createLoom(opts: LoomOptions): Promise<LoomInstance> {
-  const dataDir = opts.dataDir ?? resolve(homedir(), ".loom");
+  const dataDir = opts.dataDir ?? resolve(process.cwd(), ".loom");
   mkdirSync(dataDir, { recursive: true });
 
   const generateId = opts.generateId ?? randomUUID;
