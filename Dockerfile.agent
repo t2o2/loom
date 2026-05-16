@@ -1,0 +1,17 @@
+FROM node:22-slim
+
+# System tools needed by Claude Code (git for worktrees, curl for API calls)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    curl \
+    ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+# Install Claude Code CLI globally
+RUN npm install -g @anthropic-ai/claude-code
+
+# Configure git so agents can commit inside worktrees
+RUN git config --global user.email "loom-agent@local" \
+ && git config --global user.name "Loom Agent"
+
+WORKDIR /workspace

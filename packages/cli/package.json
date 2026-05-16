@@ -1,0 +1,26 @@
+{
+  "name": "@loom/cli",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "loom": "./dist/main.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.27.0",
+    "@loom/core": "workspace:*",
+    "@loom/harness-claude": "workspace:*",
+    "@loom/reasoning-claude": "workspace:*",
+    "@loom/store-sqlite": "workspace:*",
+    "@loom/store-lance": "workspace:*",
+    "@loom/runtime-docker": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  }
+}

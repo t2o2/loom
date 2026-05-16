@@ -1,0 +1,24 @@
+{
+  "name": "loom",
+  "private": true,
+  "version": "0.0.1",
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=9"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "./node_modules/.bin/vitest run --workspace vitest.workspace.ts",
+    "test:watch": "./node_modules/.bin/vitest --workspace vitest.workspace.ts",
+    "lint": "eslint packages/*/src --ext .ts",
+    "typecheck": "pnpm -r typecheck",
+    "postinstall": "pnpm rebuild better-sqlite3"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^7.0.0",
+    "@typescript-eslint/parser": "^7.0.0",
+    "eslint": "^8.57.0",
+    "typescript": "^5.5.0",
+    "vitest": "^1.6.0"
+  }
+}

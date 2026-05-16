@@ -1,0 +1,335 @@
+import type { ReasoningEngine, OrchestratorObservation, CommandRunner } from "./ports.js";
+import type { OrchestratorTool } from "./tools.js";
+import type { SessionStore } from "../session/ports.js";
+import type { ContextStore } from "../context/ports.js";
+import type { RoleStore } from "../role/ports.js";
+import type { HarnessAdapter } from "../harness/ports.js";
+import type { HarnessSpec, AgentHandle } from "../harness/types.js";
+import type { ModelConfig } from "../model/types.js";
+import type { SessionEvent } from "../session/types.js";
+import { forkSession } from "../session/logic.js";
+import { createWorktree, mergeWorktree } from "./worktree.js";
+import type { WorktreeHandle } from "./worktree.js";
+import { randomUUID } from "crypto";
+
+export interface OrchestratorDeps {
+  reasoning: ReasoningEngine;
+  sessionStore: SessionStore;
+  contextStore: ContextStore;
+  harnessAdapters: Map<string, HarnessAdapter>;
+  roleStore?: RoleStore;
+  commandRunner?: CommandRunner;
+}
+
+export interface RunOptions {
+  maxIterations?: number;
+  workingDir?: string;
+  sessionId?: string;
+  onEvent?: (event: SessionEvent) => void;
+}
+
+export async function runOrchestrator(
+  task: string,
+  deps: OrchestratorDeps,
+  opts: RunOptions = {},
+): Promise<string> {
+  const { reasoning, sessionStore, contextStore, harnessAdapters } = deps;
+  const maxIterations = opts.maxIterations ?? 20;
+  const workingDir = opts.workingDir ?? process.cwd();
+  const onEvent = opts.onEvent;
+
+  const sessionId = opts.sessionId ?? randomUUID();
+  if (!opts.sessionId) {
+    await sessionStore.createSession(sessionId, task);
+  }
+
+  const activeAgents = new Map<string, AgentHandle>();
+  const agentWorktrees = new Map<string, WorktreeHandle>();
+  const agentSummaries = new Map<string, AgentSummary>();
+  let iterationCount = 0;
+
+  try {
+    while (iterationCount < maxIterations) {
+      iterationCount++;
+
+      const recentEvents = (await sessionStore.getEvents(sessionId)).slice(-20);
+      const observation: OrchestratorObservation = {
+        sessionId,
+        task,
+        activeAgents: [...activeAgents.entries()].map(([id, h]) => ({
+          agentId: id,
+          status: h.status,
+        })),
+        recentEvents,
+        iterationCount,
+      };
+
+      const decision = await reasoning.decide(observation);
+      await executeDecision(decision, {
+        orchestratorSessionId: sessionId,
+        workingDir,
+        sessionStore,
+        contextStore,
+        harnessAdapters,
+        roleStore: deps.roleStore,
+        activeAgents,
+        agentWorktrees,
+        agentSummaries,
+        commandRunner: deps.commandRunner,
+        onEvent,
+      });
+
+      if (decision.tool === "finish") {
+        return decision.summary;
+      }
+    }
+
+    return `Reached max iterations (${maxIterations}) without finishing.`;
+  } finally {
+    for (const wt of agentWorktrees.values()) {
+      await wt.remove();
+    }
+  }
+}
+
+interface AgentSummary {
+  lastText: string;
+  exitCode: number;
+}
+
+interface ExecutionContext {
+  orchestratorSessionId: string;
+  workingDir: string;
+  sessionStore: SessionStore;
+  contextStore: ContextStore;
+  harnessAdapters: Map<string, HarnessAdapter>;
+  roleStore: RoleStore | undefined;
+  activeAgents: Map<string, AgentHandle>;
+  agentWorktrees: Map<string, WorktreeHandle>;
+  agentSummaries: Map<string, AgentSummary>;
+  commandRunner: CommandRunner | undefined;
+  onEvent: ((event: SessionEvent) => void) | undefined;
+}
+
+async function emit(
+  event: SessionEvent,
+  ctx: Pick<ExecutionContext, "orchestratorSessionId" | "sessionStore" | "onEvent">,
+): Promise<void> {
+  await ctx.sessionStore.appendEvent(ctx.orchestratorSessionId, event);
+  ctx.onEvent?.(event);
+}
+
+async function executeDecision(
+  decision: OrchestratorTool,
+  ctx: ExecutionContext,
+): Promise<void> {
+  const {
+    orchestratorSessionId, workingDir, sessionStore, contextStore,
+    harnessAdapters, roleStore, activeAgents, agentWorktrees, agentSummaries, commandRunner, onEvent,
+  } = ctx;
+
+  switch (decision.tool) {
+    case "launch_agent": {
+      const adapter = harnessAdapters.get(decision.harness.type);
+      if (!adapter) throw new Error(`No adapter for harness type: ${decision.harness.type}`);
+
+      // Load role and merge as defaults (explicit spec values take precedence)
+      const role = decision.roleId && roleStore ? await roleStore.get(decision.roleId) : null;
+
+      const harness: HarnessSpec = {
+        ...decision.harness,
+        dockerImage: decision.harness.dockerImage ?? role?.dockerImage,
+      };
+
+      const model: ModelConfig = {
+        modelId: decision.model.modelId ?? role?.modelId ?? "claude-opus-4-6",
+        systemPrompt: decision.model.systemPrompt ?? role?.systemPrompt,
+        temperature: decision.model.temperature ?? role?.temperature,
+        allowedTools: decision.model.allowedTools ?? role?.allowedTools,
+        disallowedTools: decision.model.disallowedTools ?? role?.disallowedTools,
+      };
+
+      // Create or fork the agent's own session
+      const agentSessionSpec = decision.session;
+      if (agentSessionSpec.forkFromId) {
+        const sourceSession = await sessionStore.getSession(agentSessionSpec.forkFromId);
+        if (sourceSession) {
+          const forked = forkSession(sourceSession, agentSessionSpec.id, agentSessionSpec.forkAtEventIndex);
+          await sessionStore.createSession(forked.id, forked.task);
+          for (const event of forked.events) {
+            await sessionStore.appendEvent(forked.id, event);
+          }
+        }
+      } else {
+        await sessionStore.createSession(agentSessionSpec.id, decision.task);
+      }
+
+      // Fetch and prepend context based on scope
+      let taskWithContext = decision.task;
+      const contextScope = decision.context.scope;
+      if (contextScope !== "none") {
+        const results = await contextStore.query({
+          text: decision.task,
+          limit: 5,
+          sessionId: contextScope === "session" ? (decision.context.sessionId ?? agentSessionSpec.id) : undefined,
+        });
+        if (results.length > 0) {
+          const snippets = results.map((r) => `[${r.kind}] ${r.content}`).join("\n\n");
+          taskWithContext = `${decision.task}\n\n--- RELEVANT CONTEXT ---\n${snippets}`;
+        }
+      }
+
+      // Give each agent an isolated git worktree; fall back to shared dir if not in a git repo
+      const worktree = await createWorktree(workingDir, decision.agentId);
+      const agentWorkDir = worktree?.path ?? workingDir;
+      if (worktree) {
+        agentWorktrees.set(decision.agentId, worktree);
+      }
+
+      const handle = await adapter.launch(decision.agentId, taskWithContext, { ...harness, workingDir: agentWorkDir }, model);
+      activeAgents.set(decision.agentId, handle);
+
+      // Route agent events to both agent session and orchestrator session.
+      // Also track last text output and exit code for structured agent_result emission.
+      let lastText = "";
+      handle.onEvent((event: SessionEvent) => {
+        void sessionStore.appendEvent(agentSessionSpec.id, event);
+        void sessionStore.appendEvent(orchestratorSessionId, event);
+        onEvent?.(event);
+        if (event.type === "text_output") lastText = event.content;
+        if (event.type === "agent_completed") {
+          agentSummaries.set(decision.agentId, { lastText, exitCode: event.exitCode });
+        }
+      });
+
+      await emit(
+        {
+          type: "agent_started",
+          agentId: decision.agentId,
+          harnessType: decision.harness.type,
+          modelId: model.modelId,
+          timestamp: Date.now(),
+        },
+        ctx,
+      );
+      break;
+    }
+
+    case "kill_agent": {
+      const handle = activeAgents.get(decision.agentId);
+      if (handle) {
+        await handle.kill();
+        activeAgents.delete(decision.agentId);
+      }
+      const worktree = agentWorktrees.get(decision.agentId);
+      if (worktree) {
+        await worktree.remove();
+        agentWorktrees.delete(decision.agentId);
+      }
+      break;
+    }
+
+    case "wait_for_agent": {
+      const handle = activeAgents.get(decision.agentId);
+      if (!handle) {
+        await emit({ type: "error", agentId: decision.agentId, message: `wait_for_agent: agent not found`, timestamp: Date.now() }, ctx);
+        break;
+      }
+      try {
+        await handle.waitForIdle(decision.timeoutMs);
+        const summary = agentSummaries.get(decision.agentId) ?? { lastText: "", exitCode: -1 };
+        await emit({
+          type: "agent_result",
+          agentId: decision.agentId,
+          exitCode: summary.exitCode,
+          summary: summary.lastText.slice(0, 1000),
+          timestamp: Date.now(),
+        }, ctx);
+      } catch {
+        await emit({ type: "error", agentId: decision.agentId, message: `wait_for_agent: timed out after ${decision.timeoutMs}ms`, timestamp: Date.now() }, ctx);
+      }
+      break;
+    }
+
+    case "merge_agent_work": {
+      const worktree = agentWorktrees.get(decision.agentId);
+      if (!worktree) {
+        await emit({ type: "error", agentId: decision.agentId, message: `merge_agent_work: no worktree for agent`, timestamp: Date.now() }, ctx);
+        break;
+      }
+      const { merged, output } = await mergeWorktree(workingDir, worktree.branch, decision.commitMessage);
+      if (merged) {
+        await emit({ type: "text_output", agentId: decision.agentId, content: `Merged ${worktree.branch}: ${output}`, timestamp: Date.now() }, ctx);
+        await worktree.remove();
+        agentWorktrees.delete(decision.agentId);
+      } else {
+        await emit({ type: "error", agentId: decision.agentId, message: `Merge conflict on ${worktree.branch}: ${output}`, timestamp: Date.now() }, ctx);
+      }
+      break;
+    }
+
+    case "send_message": {
+      const handle = activeAgents.get(decision.agentId);
+      if (!handle) throw new Error(`Agent not found: ${decision.agentId}`);
+      await handle.sendMessage(decision.content);
+      await emit({ type: "user_message", content: decision.content, timestamp: Date.now() }, ctx);
+      break;
+    }
+
+    case "fork_session": {
+      const sourceSession = await sessionStore.getSession(decision.sourceSessionId);
+      if (!sourceSession) throw new Error(`Session not found: ${decision.sourceSessionId}`);
+      const forked = forkSession(sourceSession, decision.newSessionId, decision.upToEventIndex);
+      await sessionStore.createSession(forked.id, forked.task);
+      for (const event of forked.events) {
+        await sessionStore.appendEvent(forked.id, event);
+      }
+      break;
+    }
+
+    case "query_context": {
+      const results = await contextStore.query({
+        text: decision.text,
+        limit: decision.limit,
+        sessionId: decision.sessionId,
+        kind: decision.kind,
+      });
+      if (results.length > 0) {
+        const content = results.map((r) => `[${r.kind}] ${r.content}`).join("\n\n");
+        await emit({ type: "text_output", agentId: "system", content: `Context results:\n${content}`, timestamp: Date.now() }, ctx);
+      }
+      break;
+    }
+
+    case "store_context": {
+      await contextStore.store({
+        id: randomUUID(),
+        sessionId: decision.sessionId,
+        kind: decision.kind,
+        content: decision.content,
+        createdAt: Date.now(),
+      });
+      break;
+    }
+
+    case "run_tests": {
+      if (!commandRunner) {
+        await emit({ type: "error", agentId: "system", message: "run_tests: no CommandRunner configured", timestamp: Date.now() }, ctx);
+        break;
+      }
+      const cwd = decision.workingDir ?? workingDir;
+      const { exitCode, output } = await commandRunner.run(decision.command, cwd, decision.timeoutMs);
+      const label = exitCode === 0 ? "PASS" : "FAIL";
+      await emit({
+        type: "text_output",
+        agentId: "system",
+        content: `[run_tests ${label} exit=${exitCode}]\n${output.slice(0, 2000)}`,
+        timestamp: Date.now(),
+      }, ctx);
+      break;
+    }
+
+    case "finish":
+      break;
+  }
+}
