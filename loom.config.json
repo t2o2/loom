@@ -1,7 +1,7 @@
 {
   "models": {
-    "advisor": "glm-5.1",
-    "implementer": "gpt-5.3-codex"
+    "advisor": ["claude-opus-4-7", "gpt-5.5"],
+    "implementer": ["glm-5.1", "gpt-5.3-codex", "claude-sonnet-4-6"]
   },
   "reasoning": {
     "engine": "zai",

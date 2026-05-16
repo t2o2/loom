@@ -203,4 +203,45 @@ describe("ZaiReasoningEngine", () => {
       expect(__mockCreate.mock.calls[0][0].model).toBe("glm-5.1");
     });
   });
+
+  it("falls back to next advisor model on Unknown Model error", async () => {
+    const unknownModelError = Object.assign(new Error("Unknown Model"), {
+      status: 400,
+      code: "1211",
+      error: { code: "1211", message: "Unknown Model" },
+    });
+
+    const goodResponse = {
+      choices: [{
+        message: {
+          tool_calls: [{
+            id: "c",
+            type: "function",
+            function: { name: "finish", arguments: JSON.stringify({ summary: "fallback worked" }) },
+          }],
+          content: null,
+        },
+      }],
+    };
+
+    // First call (primary model) fails, second call (fallback) succeeds
+    __mockCreate
+      .mockRejectedValueOnce(unknownModelError)
+      .mockResolvedValueOnce(goodResponse);
+
+    const engine = new ZaiReasoningEngine(
+      "test-key",
+      "claude-opus-4-7",
+      30_000,
+      [],
+      { fallbackModels: ["glm-5.1"] },
+    );
+
+    const result = await engine.decide(baseObs);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toEqual({ tool: "finish", summary: "fallback worked" });
+    // First call used primary model, second used fallback
+    expect(__mockCreate.mock.calls[0][0].model).toBe("claude-opus-4-7");
+    expect(__mockCreate.mock.calls[1][0].model).toBe("glm-5.1");
+  });
 });

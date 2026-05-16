@@ -9,8 +9,20 @@ import { LanceContextStore, simpleEmbedding } from "@loom/store-lance";
 import { GitSourceControl } from "@loom/source-git";
 import { DEFAULT_ROLES } from "@loom/presets";
 import { ProcessCommandRunner } from "./command-runner.js";
-import { loadConfig, type LoomConfig, type ReasoningJsonConfig } from "./config.js";
+import { loadConfig, type LoomConfig, type ReasoningJsonConfig, type ModelCategoryConfig } from "./config.js";
 import { resolveReasoning } from "./reasoning-registry.js";
+
+/** Extract the first model from a string-or-array config value. */
+function firstModel(v: string | string[] | undefined): string | undefined {
+  if (!v) return undefined;
+  return Array.isArray(v) ? v[0] : v;
+}
+
+/** Extract all models from a string-or-array config value. */
+function allModels(v: string | string[] | undefined): string[] {
+  if (!v) return [];
+  return Array.isArray(v) ? v : [v];
+}
 
 function ensureLoomGitignore(projectRoot: string): void {
   if (!existsSync(resolve(projectRoot, ".git"))) return;
@@ -82,11 +94,14 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
     ? reasoningConfig as ReasoningJsonConfig
     : undefined;
 
+  const advisorModels = allModels(config.models?.advisor);
+  const implementerModels = allModels(config.models?.implementer);
+
   const legacyReasoningModelId = reasoningJsonConfig?.defaultModelId;
-  const advisorModelId = config.models?.advisor
+  const advisorModelId = firstModel(config.models?.advisor)
     ?? reasoningJsonConfig?.advisorModelId
     ?? legacyReasoningModelId;
-  const implementerModelId = config.models?.implementer
+  const implementerModelId = firstModel(config.models?.implementer)
     ?? config.defaultModelId
     ?? reasoningJsonConfig?.defaultAgentModelId
     ?? legacyReasoningModelId;
@@ -100,6 +115,8 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
       ...reasoningJsonConfig,
       ...(advisorModelId !== undefined && { advisorModelId }),
       ...(implementerModelId !== undefined && { defaultAgentModelId: implementerModelId }),
+      // Pass all advisor models for fallback support
+      ...(advisorModels.length > 1 && { advisorModels }),
     };
     reasoning = resolveReasoning(effectiveReasoningConfig, roles);
   } else {
@@ -124,6 +141,8 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
       sourceControl,
       generateId: randomUUID,
       ...(implementerModelId !== undefined && { defaultModelId: implementerModelId }),
+      // Merge implementer models into allowedModelIds (config.allowedModelIds takes precedence)
+      ...((implementerModels.length > 0 && !config.allowedModelIds) && { allowedModelIds: implementerModels }),
       ...(config.allowedModelIds && { allowedModelIds: config.allowedModelIds }),
       ...(config.allowedHarnessTypes && { allowedHarnessTypes: config.allowedHarnessTypes }),
     },

@@ -16,6 +16,8 @@ export interface ReasoningJsonConfig {
   defaultModelId?: string;
   /** Model used by the orchestrator/reasoning engine. Prefer models.advisor. */
   advisorModelId?: string;
+  /** All advisor models (first is primary, rest are fallbacks). Derived from models.advisor array. */
+  advisorModels?: string[];
   /** Default model for launched implementation agents. Prefer models.implementer. */
   defaultAgentModelId?: string;
   /** Default harness type. */
@@ -29,10 +31,10 @@ export interface ReasoningJsonConfig {
 }
 
 export interface ModelCategoryConfig {
-  /** Model used for smart orchestration/advice decisions. */
-  advisor?: string;
-  /** Default model used for heavy-lifting implementation agents. */
-  implementer?: string;
+  /** Model(s) used for smart orchestration/advice decisions. First is primary, rest are fallbacks. */
+  advisor?: string | string[];
+  /** Model(s) for implementation agents. First is default, all become allowedModelIds. */
+  implementer?: string | string[];
 }
 
 export interface LoomConfig {

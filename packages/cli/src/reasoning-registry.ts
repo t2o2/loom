@@ -40,6 +40,7 @@ registerReasoningEngine("zai", (roles, cfg) => {
       ...(cfg.defaultHarnessType != null ? { defaultHarnessType: cfg.defaultHarnessType } : {}),
       ...(cfg.testCommand != null ? { testCommand: cfg.testCommand } : {}),
       ...(cfg.maxIterations != null ? { maxIterations: cfg.maxIterations } : {}),
+      ...(cfg.advisorModels?.length ? { fallbackModels: cfg.advisorModels.filter(m => m !== (cfg.advisorModelId ?? "glm-5.1")) } : {}),
     },
   );
 });

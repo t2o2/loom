@@ -21,6 +21,8 @@ export interface ZaiReasoningConfig {
   temperature?: number;
   /** Per-request timeout in ms. Default: 60_000. */
   timeoutMs?: number;
+  /** Fallback advisor models to try if the primary model fails. */
+  fallbackModels?: string[];
 }
 
 function buildRolesSection(roles: Role[]): string {
@@ -146,6 +148,8 @@ export class ZaiReasoningEngine implements ReasoningEngine {
   private maxOutputTokens: number;
   private temperature: number;
 
+  private fallbackModels: string[];
+
   constructor(
     apiKey?: string,
     modelId = "glm-5.1",
@@ -170,9 +174,43 @@ export class ZaiReasoningEngine implements ReasoningEngine {
     this.thinking = config.thinking ?? true;
     this.maxOutputTokens = config.maxOutputTokens ?? 65536;
     this.temperature = config.temperature ?? 1.0;
+    // Ensure at least one GLM model is available — the z.ai endpoint only serves GLM.
+    // If all configured models are non-GLM, append glm-5.1 as a safety fallback.
+    const allModels = [modelId, ...(config.fallbackModels ?? [])];
+    const hasGlmModel = allModels.some((m) => m.startsWith("glm-"));
+    this.fallbackModels = hasGlmModel
+      ? (config.fallbackModels ?? [])
+      : [...(config.fallbackModels ?? []), "glm-5.1"];
   }
 
   async decide(obs: OrchestratorObservation): Promise<AnyTool[]> {
+    // Try primary model, then fallbacks on model-not-found errors
+    const modelsToTry = [this.modelId, ...this.fallbackModels];
+    let lastError: Error | null = null;
+
+    for (const modelId of modelsToTry) {
+      try {
+        return await this.callModel(modelId, obs);
+      } catch (err) {
+        lastError = err as Error;
+        const status = (err as any)?.status;
+        const code = (err as any)?.code;
+        // Only fallback on model-not-found errors (400 with code 1211, or 404)
+        if (
+          (status === 400 && (code === "1211" || String((err as any)?.error?.message ?? "").includes("Unknown Model"))) ||
+          status === 404
+        ) {
+          continue; // try next model
+        }
+        // Other errors: throw immediately
+        throw err;
+      }
+    }
+
+    throw lastError ?? new Error("All advisor models failed");
+  }
+
+  private async callModel(modelId: string, obs: OrchestratorObservation): Promise<AnyTool[]> {
     const userContent = buildObservationMessage(obs);
     let lastError: Error | null = null;
 
@@ -186,7 +224,7 @@ export class ZaiReasoningEngine implements ReasoningEngine {
         try {
           // Build request params — use native tool calling
           const requestParams: OpenAI.ChatCompletionCreateParams = {
-            model: this.modelId,
+            model: modelId,
             max_tokens: this.maxOutputTokens,
             temperature: this.temperature,
             messages: [
@@ -259,9 +297,18 @@ export class ZaiReasoningEngine implements ReasoningEngine {
         }
       } catch (err) {
         lastError = err as Error;
+        const status = (err as any)?.status;
+        const code = (err as any)?.code;
         // Don't retry on abort (timeout) — throw immediately
         if ((err as Error).name === "AbortError") {
           throw new Error(`GLM request timed out after ${this.timeoutMs}ms`);
+        }
+        // Don't retry on model-not-found — let decide() try the next model
+        if (
+          (status === 400 && (code === "1211" || String((err as any)?.error?.message ?? "").includes("Unknown Model"))) ||
+          status === 404
+        ) {
+          throw err;
         }
       }
     }
