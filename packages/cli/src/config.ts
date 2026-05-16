@@ -65,13 +65,24 @@ export interface LoomConfig {
   reasoning: ReasoningJsonConfig | ReasoningEngine | ((roles: Role[]) => ReasoningEngine);
 }
 
-export async function loadConfig(workingDir: string): Promise<Partial<LoomConfig>> {
-  const jsonPath = join(workingDir, "loom.config.json");
+async function tryReadJson(filePath: string): Promise<Partial<LoomConfig>> {
   try {
-    const raw = await readFile(jsonPath, "utf-8");
-    const cfg = JSON.parse(raw) as Partial<LoomConfig>;
-    return cfg ?? {};
+    const raw = await readFile(filePath, "utf-8");
+    return (JSON.parse(raw) as Partial<LoomConfig>) ?? {};
   } catch {
     return {};
   }
+}
+
+/**
+ * Load config from up to two locations, merged in order:
+ *   1. <workingDir>/loom.config.json  — committed project config
+ *   2. <workingDir>/.loom/loom.config.json — local override (gitignored)
+ *
+ * The local override wins on any key it defines.
+ */
+export async function loadConfig(workingDir: string): Promise<Partial<LoomConfig>> {
+  const projectCfg = await tryReadJson(join(workingDir, "loom.config.json"));
+  const localCfg = await tryReadJson(join(workingDir, ".loom", "loom.config.json"));
+  return { ...projectCfg, ...localCfg };
 }
