@@ -65,8 +65,9 @@ export function printEvent(event: SessionEvent): void {
 
     case "tool_call": {
       const summary = summarizeToolInput(event.toolName, event.toolInput);
-      console.log(`\n${ts()} ${DIM}[${short(event.agentId)}]${RESET} ${MAGENTA}⚙ ${event.toolName}${RESET}  ${DIM}${summary}${RESET}`);
-      // Mark agent as now at line start after our newline prefix
+      const atLineStart = agentLineState.get(event.agentId) ?? true;
+      const prefix = atLineStart ? "" : "\n";
+      process.stdout.write(`${prefix}${ts()} ${DIM}[${short(event.agentId)}]${RESET} ${MAGENTA}⚙ ${event.toolName}${RESET}  ${DIM}${summary}${RESET}\n`);
       agentLineState.set(event.agentId, true);
       break;
     }
