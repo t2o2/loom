@@ -2,6 +2,8 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { join } from "path";
 import { tmpdir } from "os";
+import { randomBytes } from "crypto";
+import { rmSync, existsSync } from "fs";
 import type { SourceControl, IsolationHandle } from "@loom/core";
 
 const exec = promisify(execFile);
@@ -22,8 +24,30 @@ interface WorktreeHandle extends IsolationHandle {
 async function createWorktree(baseDir: string, agentId: string): Promise<WorktreeHandle | null> {
   if (!(await isGitRepo(baseDir))) return null;
 
-  const branch = `loom/agent-${agentId.slice(0, 8)}`;
-  const path = join(tmpdir(), `loom-${agentId.slice(0, 8)}`);
+  // Include a random suffix so the same agent can run multiple concurrent
+  // tasks without colliding on branch / directory names.
+  const nonce = randomBytes(4).toString("hex");
+  const slug = `${agentId.slice(0, 8)}-${nonce}`;
+  const branch = `loom/agent-${slug}`;
+  const path = join(tmpdir(), `loom-${slug}`);
+
+  // Clean up stale worktree / branch / directory from a previous run.
+  // If a prior process crashed or was killed, the worktree, branch, and
+  // temp directory may still be registered.  Removing them first avoids
+  // "already exists" fatal errors.
+  try {
+    await exec("git", ["worktree", "remove", "--force", path], { cwd: baseDir });
+  } catch {
+    // not a registered worktree — that's fine
+  }
+  try {
+    await exec("git", ["branch", "-D", branch], { cwd: baseDir });
+  } catch {
+    // branch doesn't exist — that's fine
+  }
+  if (existsSync(path)) {
+    rmSync(path, { recursive: true, force: true });
+  }
 
   await exec("git", ["worktree", "add", "-b", branch, path], { cwd: baseDir });
 
