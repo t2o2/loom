@@ -33,6 +33,15 @@ function shortId(id: string, len = 8): string {
   return id.length > len ? id.slice(0, len) + "…" : id;
 }
 
+function deriveSessionStatus(agents: AgentSnapshot[]): string {
+  if (agents.length === 0) return "idle";
+  if (agents.some((a) => a.status === "error")) return "error";
+  if (agents.some((a) => a.status === "running" || a.status === "starting")) return "running";
+  if (agents.some((a) => a.status === "waiting")) return "waiting";
+  if (agents.every((a) => a.status === "completed")) return "completed";
+  return "idle";
+}
+
 function AgentCard({ agent, isSelected, onSelect, onSendMessage, onKill }: {
   agent: AgentSnapshot;
   isSelected: boolean;
@@ -405,12 +414,42 @@ export function App() {
         <aside className="w-80 shrink-0 border-r border-gray-700 overflow-y-auto p-4 space-y-3">
           {/* Task details panel */}
           {snapshot && (
-            <div className="rounded-lg border border-gray-700 bg-gray-800 p-4 space-y-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">Task</h2>
-              <p className="text-sm text-gray-200 whitespace-pre-wrap break-words">{snapshot.task}</p>
-              <div className="flex gap-2 text-xs text-gray-500 pt-1">
-                <span className="rounded bg-gray-700 px-1.5 py-0.5 font-mono">{shortId(snapshot.sessionId, 12)}</span>
+            <div className="rounded-lg border border-gray-700 bg-gray-800 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">Task</h2>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold text-white ${STATUS_COLOR[deriveSessionStatus(snapshot.activeAgents)] ?? "bg-gray-500"}`}
+                >
+                  {deriveSessionStatus(snapshot.activeAgents)}
+                </span>
               </div>
+              <p className="text-sm text-gray-200 whitespace-pre-wrap break-words">{snapshot.task}</p>
+              <div className="flex flex-wrap gap-1.5 text-xs text-gray-500">
+                <span className="rounded bg-gray-700 px-1.5 py-0.5 font-mono">{shortId(snapshot.sessionId, 12)}</span>
+                <span className="rounded bg-gray-700 px-1.5 py-0.5">iter {snapshot.iterationCount}</span>
+              </div>
+              {snapshot.activeAgents.length > 0 && (
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 mb-1.5">
+                    Agents ({snapshot.activeAgents.length})
+                  </div>
+                  <div className="space-y-1">
+                    {snapshot.activeAgents.map((a) => {
+                      const p = agentPalette(a.agentId);
+                      const dot = STATUS_COLOR[a.status] ?? "bg-gray-400";
+                      return (
+                        <div key={a.agentId} className="flex items-center gap-2 text-xs">
+                          <span className={`shrink-0 h-2 w-2 rounded-full ${dot}`} />
+                          <span className={`shrink-0 rounded px-1.5 py-0.5 font-mono ${p.bg} ${p.text}`}>
+                            {shortId(a.agentId)}
+                          </span>
+                          <span className="text-gray-400 truncate">{a.status}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
