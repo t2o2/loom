@@ -1,18 +1,7 @@
 {
   "models": {
-    "advisor": ["claude-opus-4-7", "gpt-5.5"],
-    "implementer": [
-        "claude-sonnet-4-6",
-        "glm-5.1",
-        "gpt-5.3-codex"
-    ]
+    "advisor": "claude-opus-4-5",
+    "implementer": "claude-sonnet-4-5"
   },
-  "reasoning": {
-    "engine": "zai",
-    "defaultAgentModelId": "gpt-5.3-codex",
-    "defaultHarnessType": "codex",
-    "timeoutMs": 120000
-  },
-  "allowedHarnessTypes": ["codex", "claude-code", "pi"],
-  "testCommand": "pnpm test"
+  "reasoning": { "engine": "claude-cli" }
 }
