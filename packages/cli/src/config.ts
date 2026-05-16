@@ -1,8 +1,15 @@
 import { join } from "path";
-import type { HarnessAdapter } from "@loom/core";
+import type { HarnessAdapter, CreateRole } from "@loom/core";
 import type { EmbedFn } from "@loom/store-lance";
 
 export interface LoomConfig {
+  dataDir?: string;
+  defaultModelId?: string;
+  defaultHarnessType?: string;
+  testCommand?: string;
+  maxIterations?: number;
+  seedFiles?: string[];
+  roles?: CreateRole[];
   harnessAdapters?: Record<string, HarnessAdapter>;
   embed?: EmbedFn;
 }

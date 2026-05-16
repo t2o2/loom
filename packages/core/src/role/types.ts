@@ -6,7 +6,7 @@ export const RoleSchema = z.object({
   systemPrompt: z.string(),
   allowedTools: z.array(z.string()).optional(),
   disallowedTools: z.array(z.string()).optional(),
-  modelId: z.string(),
+  modelId: z.string().optional(),
   temperature: z.number().min(0).max(1).optional(),
   dockerImage: z.string().optional(),
   createdAt: z.number(),

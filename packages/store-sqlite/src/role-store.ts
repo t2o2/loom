@@ -8,7 +8,7 @@ interface RoleRow {
   system_prompt: string;
   allowed_tools: string | null;
   disallowed_tools: string | null;
-  model_id: string;
+  model_id: string | null;
   temperature: number | null;
   docker_image: string | null;
   created_at: number;
@@ -22,7 +22,7 @@ function rowToRole(row: RoleRow): Role {
     systemPrompt: row.system_prompt,
     allowedTools: row.allowed_tools != null ? (JSON.parse(row.allowed_tools) as string[]) : undefined,
     disallowedTools: row.disallowed_tools != null ? (JSON.parse(row.disallowed_tools) as string[]) : undefined,
-    modelId: row.model_id,
+    modelId: row.model_id ?? undefined,
     temperature: row.temperature ?? undefined,
     dockerImage: row.docker_image ?? undefined,
     createdAt: row.created_at,
@@ -46,7 +46,7 @@ export class SqliteRoleStore implements RoleStore {
         system_prompt   TEXT NOT NULL,
         allowed_tools   TEXT,
         disallowed_tools TEXT,
-        model_id        TEXT NOT NULL,
+        model_id        TEXT,
         temperature     REAL,
         docker_image    TEXT,
         created_at      INTEGER NOT NULL,
@@ -76,7 +76,7 @@ export class SqliteRoleStore implements RoleStore {
         role.systemPrompt,
         role.allowedTools != null ? JSON.stringify(role.allowedTools) : null,
         role.disallowedTools != null ? JSON.stringify(role.disallowedTools) : null,
-        role.modelId,
+        role.modelId ?? null,
         role.temperature ?? null,
         role.dockerImage ?? null,
         now,
@@ -123,7 +123,7 @@ export class SqliteRoleStore implements RoleStore {
         merged.systemPrompt,
         merged.allowedTools != null ? JSON.stringify(merged.allowedTools) : null,
         merged.disallowedTools != null ? JSON.stringify(merged.disallowedTools) : null,
-        merged.modelId,
+        merged.modelId ?? null,
         merged.temperature ?? null,
         merged.dockerImage ?? null,
         now,

@@ -83,7 +83,7 @@ export const FinishToolSchema = z.object({
 
 export const RunTestsToolSchema = z.object({
   tool: z.literal("run_tests"),
-  command: z.string().default("pnpm test"),
+  command: z.string(),
   workingDir: z.string().optional(),
   timeoutMs: z.number().int().positive().default(120_000),
 }).describe("Run the test suite to verify correctness after agent work");

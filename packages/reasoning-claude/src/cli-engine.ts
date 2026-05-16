@@ -37,9 +37,20 @@ function runClaude(
   });
 }
 
-const SYSTEM_PROMPT_BASE = `You are Loom, a meta-orchestrator for coding agents.
+export interface ReasoningConfig {
+  testCommand?: string;
+  maxIterations?: number;
+  defaultModelId?: string;
+}
 
-You control coding agents (like Claude Code) by issuing JSON tool calls.
+function buildSystemPrompt(config: ReasoningConfig, roles: Role[]): string {
+  const testCmd = config.testCommand ?? "<test-command>";
+  const modelId = config.defaultModelId ?? "<model-id>";
+  const maxIter = config.maxIterations ?? 20;
+
+  const base = `You are Loom, a meta-orchestrator for coding agents.
+
+You control coding agents by issuing JSON tool calls.
 Each iteration you receive observations about the current state.
 
 Respond with ONLY a JSON object — no markdown, no explanation, just raw JSON.
@@ -52,7 +63,7 @@ Each launch_agent specifies four independent dimensions:
 roleId is an optional preset that fills in model and harness defaults.
 
 Available tools (respond with exactly one):
-- {"tool":"launch_agent","agentId":"<id>","task":"<task>","harness":{"type":"claude-code","workingDir":"<dir>"},"model":{"modelId":"claude-opus-4-6"},"session":{"id":"<uuid>"},"context":{"scope":"project"},"roleId":"<role>"}
+- {"tool":"launch_agent","agentId":"<id>","task":"<task>","harness":{"type":"<harness-type>","workingDir":"<dir>"},"model":{"modelId":"${modelId}"},"session":{"id":"<uuid>"},"context":{"scope":"project"},"roleId":"<role>"}
 - {"tool":"wait_for_agent","agentId":"<id>","timeoutMs":300000}
 - {"tool":"merge_agent_work","agentId":"<id>","commitMessage":"<msg>"}
 - {"tool":"kill_agent","agentId":"<id>"}
@@ -60,7 +71,7 @@ Available tools (respond with exactly one):
 - {"tool":"fork_session","sourceSessionId":"<id>","newSessionId":"<id>"}
 - {"tool":"query_context","text":"<search>","limit":5}
 - {"tool":"store_context","sessionId":"<id>","kind":"plan|diff|error|summary|note","content":"<text>"}
-- {"tool":"run_tests","command":"pnpm test","workingDir":"<dir>","timeoutMs":120000}
+- {"tool":"run_tests","command":"${testCmd}","workingDir":"<dir>","timeoutMs":120000}
 - {"tool":"finish","summary":"<result summary>"}
 
 Strategy:
@@ -70,17 +81,21 @@ Strategy:
 4. After run_tests passes: issue merge_agent_work then finish
 5. If run_tests fails: send_message to the agent with the test output and let it fix the issue
 6. If agent errored: consider fork_session and retry, or finish with error summary
-7. Max 10 iterations before you must finish`;
+7. Max ${maxIter} iterations before you must finish`;
+
+  return base + buildRolesSection(roles);
+}
 
 function buildRolesSection(roles: Role[]): string {
   if (roles.length === 0) return "";
   const lines = ["\n\nAvailable roles (pass as roleId to fill in model defaults; override any field explicitly):"];
   for (const r of roles) {
-    const details: string[] = [`model=${r.modelId}`];
+    const details: string[] = [];
+    if (r.modelId) details.push(`model=${r.modelId}`);
     if (r.temperature !== undefined) details.push(`temp=${r.temperature}`);
     if (r.dockerImage) details.push("docker");
     if (r.allowedTools?.length) details.push(`allowedTools=[${r.allowedTools.join(",")}]`);
-    lines.push(`- "${r.id}" (${r.name}): ${details.join(", ")}`);
+    lines.push(`- "${r.id}" (${r.name})${details.length ? `: ${details.join(", ")}` : ""}`);
   }
   return lines.join("\n");
 }
@@ -134,10 +149,10 @@ export class ClaudeCliReasoningEngine implements ReasoningEngine {
   private workingDir: string;
   private systemPrompt: string;
 
-  constructor(claudePath = "claude", workingDir = process.cwd(), roles: Role[] = []) {
+  constructor(claudePath = "claude", workingDir = process.cwd(), roles: Role[] = [], config: ReasoningConfig = {}) {
     this.claudePath = claudePath;
     this.workingDir = workingDir;
-    this.systemPrompt = SYSTEM_PROMPT_BASE + buildRolesSection(roles);
+    this.systemPrompt = buildSystemPrompt(config, roles);
   }
 
   async decide(obs: OrchestratorObservation): Promise<OrchestratorTool> {

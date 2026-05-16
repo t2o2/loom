@@ -34,12 +34,12 @@ describe("seedDefaults", () => {
     expect(ids).toContain("researcher");
   });
 
-  it("seeds tester and debugger with dockerImage", async () => {
+  it("seeds roles without hard-coded modelId", async () => {
     await store.seedDefaults();
-    const tester = await store.get("tester");
-    const debugger_ = await store.get("debugger");
-    expect(tester?.dockerImage).toBe("loom-claude-agent:latest");
-    expect(debugger_?.dockerImage).toBe("loom-claude-agent:latest");
+    const implementer = await store.get("implementer");
+    const reviewer = await store.get("reviewer");
+    expect(implementer?.modelId).toBeUndefined();
+    expect(reviewer?.modelId).toBeUndefined();
   });
 });
 

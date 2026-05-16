@@ -5,24 +5,20 @@ import type { ContextStore } from "@loom/core";
 
 const BOOTSTRAP_MARKER = "LOOM_BOOTSTRAP_COMPLETE";
 
-const SEED_FILES = [
-  "PLAN.md",
-  "README.md",
-  "packages/core/src/orchestrator/tools.ts",
-  "packages/core/src/orchestrator/ports.ts",
-  "packages/core/src/session/types.ts",
-  "packages/core/src/context/types.ts",
-  "packages/core/src/harness/types.ts",
-];
+const DEFAULT_SEED_FILES = ["README.md", "PLAN.md"];
 
-export async function bootstrapProjectContext(contextStore: ContextStore, workingDir: string): Promise<void> {
-  // Skip if already bootstrapped for this working dir in this session
+export async function bootstrapProjectContext(
+  contextStore: ContextStore,
+  workingDir: string,
+  seedFiles?: string[],
+): Promise<void> {
   const existing = await contextStore.query({ text: BOOTSTRAP_MARKER, limit: 1 });
   if (existing.some((e) => e.content.startsWith(BOOTSTRAP_MARKER))) return;
 
+  const filesToSeed = seedFiles ?? DEFAULT_SEED_FILES;
   const seeded: string[] = [];
 
-  for (const relPath of SEED_FILES) {
+  for (const relPath of filesToSeed) {
     const fullPath = join(workingDir, relPath);
     if (!existsSync(fullPath)) continue;
 

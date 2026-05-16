@@ -4,7 +4,7 @@ import { makeLoomDeps } from "../deps.js";
 import { printBanner, printEvent, printFinished } from "../printer.js";
 
 export async function cmdResume(partialId: string): Promise<void> {
-  const { orchestratorDeps, sessionStore } = await makeLoomDeps();
+  const { orchestratorDeps, sessionStore, config } = await makeLoomDeps();
 
   // Support short IDs — find the first session whose ID starts with the given prefix
   const sessions = await sessionStore.listSessions();
@@ -26,7 +26,7 @@ export async function cmdResume(partialId: string): Promise<void> {
 
   const result = await runOrchestrator(resumeTask, orchestratorDeps, {
     workingDir: process.cwd(),
-    maxIterations: 10,
+    maxIterations: config.maxIterations ?? 20,
     sessionId: newId,
     onEvent: printEvent,
   });

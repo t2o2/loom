@@ -1,7 +1,6 @@
 import * as readline from "readline";
 import { randomUUID } from "crypto";
-import { ClaudeCodeAdapter } from "@loom/harness-claude";
-import type { SessionEvent } from "@loom/core";
+import type { SessionEvent, HarnessType } from "@loom/core";
 import { makeLoomDeps } from "../deps.js";
 import { printBanner, printEvent } from "../printer.js";
 
@@ -11,8 +10,21 @@ const CYAN = "\x1b[36m";
 const DIM = "\x1b[2m";
 
 export async function cmdChat(task: string): Promise<void> {
-  const { sessionStore } = await makeLoomDeps();
-  const adapter = new ClaudeCodeAdapter();
+  const { sessionStore, orchestratorDeps, config } = await makeLoomDeps();
+
+  const harnessType = (config.defaultHarnessType ?? "claude-code") as HarnessType;
+  const adapter = orchestratorDeps.harnessAdapters.get(harnessType);
+  if (!adapter) {
+    console.error(`No adapter for harness type "${harnessType}". Set defaultHarnessType in loom.config.js.`);
+    process.exit(1);
+  }
+
+  const modelId = config.defaultModelId;
+  if (!modelId) {
+    console.error("defaultModelId is required in loom.config.js for chat mode.");
+    process.exit(1);
+  }
+
   const sessionId = randomUUID();
   const agentId = randomUUID();
 
@@ -24,17 +36,17 @@ export async function cmdChat(task: string): Promise<void> {
   const startEvent: SessionEvent = {
     type: "agent_started",
     agentId,
-    harnessType: "claude-code",
-    modelId: "claude-opus-4-6",
+    harnessType,
+    modelId,
     timestamp: Date.now(),
   };
   await sessionStore.appendEvent(sessionId, startEvent);
   printEvent(startEvent);
 
   const handle = await adapter.launch(agentId, task, {
-    type: "claude-code",
+    type: harnessType,
     workingDir: process.cwd(),
-  });
+  }, { modelId });
 
   handle.onEvent(async (event: SessionEvent) => {
     await sessionStore.appendEvent(sessionId, event);

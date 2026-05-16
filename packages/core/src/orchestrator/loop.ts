@@ -19,6 +19,7 @@ export interface OrchestratorDeps {
   harnessAdapters: Map<string, HarnessAdapter>;
   roleStore?: RoleStore;
   commandRunner?: CommandRunner;
+  defaultModelId?: string;
 }
 
 export interface RunOptions {
@@ -77,6 +78,7 @@ export async function runOrchestrator(
         agentSummaries,
         commandRunner: deps.commandRunner,
         onEvent,
+        defaultModelId: deps.defaultModelId,
       });
 
       if (decision.tool === "finish") {
@@ -109,6 +111,7 @@ interface ExecutionContext {
   agentSummaries: Map<string, AgentSummary>;
   commandRunner: CommandRunner | undefined;
   onEvent: ((event: SessionEvent) => void) | undefined;
+  defaultModelId: string | undefined;
 }
 
 async function emit(
@@ -141,8 +144,15 @@ async function executeDecision(
         dockerImage: decision.harness.dockerImage ?? role?.dockerImage,
       };
 
+      const resolvedModelId = decision.model.modelId ?? role?.modelId ?? ctx.defaultModelId;
+      if (!resolvedModelId) {
+        throw new Error(
+          `No modelId resolved for agent "${decision.agentId}". Set defaultModelId in loom.config.js or specify model.modelId in the tool call.`,
+        );
+      }
+
       const model: ModelConfig = {
-        modelId: decision.model.modelId ?? role?.modelId ?? "claude-opus-4-6",
+        modelId: resolvedModelId,
         systemPrompt: decision.model.systemPrompt ?? role?.systemPrompt,
         temperature: decision.model.temperature ?? role?.temperature,
         allowedTools: decision.model.allowedTools ?? role?.allowedTools,
