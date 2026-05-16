@@ -171,6 +171,69 @@ describe("GitSourceControl", () => {
     await handle!.remove();
   });
 
+  it("merges into empty head using fast-forward", async () => {
+    const repo = tempDir();
+    // Initialize git repo WITHOUT an initial commit (empty HEAD)
+    await exec("git", ["init"], { cwd: repo });
+    await exec("git", ["config", "user.email", "test@loom.dev"], { cwd: repo });
+    await exec("git", ["config", "user.name", "Loom Test"], { cwd: repo });
+    const sc = new GitSourceControl();
+
+    const handle = await sc.createIsolation(repo, `impl-agent-empty-${Date.now()}`);
+    expect(handle).not.toBeNull();
+
+    // Agent creates a file and commits in the worktree
+    writeFileSync(join(handle!.path, "feature.ts"), "export const FEATURE = true;\n");
+    await exec("git", ["add", "-A"], { cwd: handle!.path });
+    await exec("git", ["commit", "-m", "agent: add feature"], { cwd: handle!.path });
+
+    // Merge should succeed via fast-forward fallback
+    const result = await sc.mergeIsolation(repo, handle!, "auto-merge into empty head");
+    expect(result.merged).toBe(true);
+    expect(result.output).toContain("Fast-forwarded");
+
+    // File should exist in the main repo
+    expect(existsSync(join(repo, "feature.ts"))).toBe(true);
+    expect(readFileSync(join(repo, "feature.ts"), "utf-8")).toContain("FEATURE = true");
+
+    await handle!.remove();
+  });
+
+  it("resolves merge conflicts preferring agent changes", async () => {
+    const repo = tempDir();
+    await initGitRepo(repo);
+    const sc = new GitSourceControl();
+
+    // Create initial content that both sides will modify
+    writeFileSync(join(repo, "shared.ts"), "export const VALUE = 1;\n");
+    await exec("git", ["add", "-A"], { cwd: repo });
+    await exec("git", ["commit", "-m", "add shared file"], { cwd: repo });
+
+    // Create the worktree first (branches from current HEAD)
+    const handle = await sc.createIsolation(repo, `impl-agent-conflict-${Date.now()}`);
+    expect(handle).not.toBeNull();
+
+    // Agent modifies the file in the worktree
+    writeFileSync(join(handle!.path, "shared.ts"), "export const VALUE = 2; // agent change\n");
+    await exec("git", ["add", "-A"], { cwd: handle!.path });
+    await exec("git", ["commit", "-m", "agent: modify shared"], { cwd: handle!.path });
+
+    // Modify the same file in the base repo (diverges from shared ancestor)
+    writeFileSync(join(repo, "shared.ts"), "export const VALUE = 3; // base change\n");
+    await exec("git", ["add", "-A"], { cwd: repo });
+    await exec("git", ["commit", "-m", "base: modify shared"], { cwd: repo });
+
+    // Merge should resolve the conflict by preferring agent changes (-X theirs)
+    const result = await sc.mergeIsolation(repo, handle!, "Merge with conflict resolution");
+    expect(result.merged).toBe(true);
+    expect(result.output).toContain("Resolved conflicts");
+
+    // Agent's version should win
+    expect(readFileSync(join(repo, "shared.ts"), "utf-8")).toContain("agent change");
+
+    await handle!.remove();
+  });
+
   it("auto-commits both modified and untracked files", async () => {
     const repo = tempDir();
     await initGitRepo(repo);

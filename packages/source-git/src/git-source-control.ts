@@ -122,11 +122,51 @@ async function mergeWorktree(
   }
 
   const msg = commitMessage ?? `Merge agent work from ${branch}`;
+
+  // 1. Try standard --no-ff merge
   try {
     const { stdout } = await exec("git", ["merge", "--no-ff", branch, "-m", msg], { cwd: baseDir });
     return { merged: true, output: stdout };
   } catch (err) {
     const output = err instanceof Error ? err.message : String(err);
+    // git emits CONFLICT to stdout, which Node exposes on error.stdout
+    const combinedOutput = output + ((err as any)?.stdout ?? "");
+
+    // 2. "empty head" — base has no commits, use fast-forward instead
+    if (combinedOutput.includes("empty head")) {
+      try {
+        const { stdout } = await exec("git", ["merge", "--ff", branch], { cwd: baseDir });
+        return { merged: true, output: `Fast-forwarded into empty head: ${stdout}` };
+      } catch (ffErr) {
+        const ffOutput = ffErr instanceof Error ? ffErr.message : String(ffErr);
+        return { merged: false, output: `Fast-forward into empty head also failed: ${ffOutput}` };
+      }
+    }
+
+    // 3. Merge conflict — abort and retry with -X theirs (prefer agent's changes)
+    if (combinedOutput.includes("CONFLICT") || combinedOutput.includes("Merge conflict")) {
+      try {
+        await exec("git", ["merge", "--abort"], { cwd: baseDir });
+      } catch {
+        // ignore abort errors
+      }
+      try {
+        const { stdout } = await exec(
+          "git", ["merge", "--no-ff", branch, "-m", msg, "-X", "theirs"],
+          { cwd: baseDir },
+        );
+        return { merged: true, output: `Resolved conflicts (preferred agent changes): ${stdout}` };
+      } catch (theirsErr) {
+        const theirsOutput = theirsErr instanceof Error ? theirsErr.message : String(theirsErr);
+        try {
+          await exec("git", ["merge", "--abort"], { cwd: baseDir });
+        } catch {
+          // ignore
+        }
+        return { merged: false, output: `Merge conflict, auto-resolution with -X theirs failed: ${theirsOutput}` };
+      }
+    }
+
     return { merged: false, output };
   }
 }
