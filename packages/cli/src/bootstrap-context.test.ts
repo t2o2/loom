@@ -13,8 +13,15 @@ function makeMemoryStore(): { store: ContextStore; entries: ContextEntry[] } {
       async store(entry) {
         entries.push(entry);
       },
-      async query(_q: ContextQuery) {
-        return entries;
+      async query(q: ContextQuery) {
+        let results = [...entries];
+        if (q.sessionId !== undefined) {
+          results = results.filter((e) => e.sessionId === q.sessionId);
+        }
+        if (q.kind !== undefined) {
+          results = results.filter((e) => e.kind === q.kind);
+        }
+        return results.slice(0, q.limit ?? 5);
       },
       async delete(id) {
         const i = entries.findIndex((e) => e.id === id);
@@ -61,6 +68,47 @@ describe("bootstrapProjectContext", () => {
     const hasPackageJson = entries.some((e) => e.content.includes('"name":"test"'));
     expect(hasReadme).toBe(false);
     expect(hasPackageJson).toBe(false);
+  });
+
+  it("purges stale bootstrap entries from the old LanceDB-sentinel path on first run", async () => {
+    tmpDir = mkdtempSync(join(tmpdir(), "loom-bootstrap-test-"));
+    const markerPath = join(tmpDir, ".bootstrap-complete");
+
+    const { store, entries } = makeMemoryStore();
+
+    // Pre-populate stale bootstrap entries (README.md content + MARKER note)
+    // as the old LanceDB-sentinel path would have written them.
+    entries.push({
+      id: "stale-readme",
+      sessionId: "bootstrap",
+      kind: "note",
+      content: "[README.md]\n# Loom",
+      createdAt: Date.now(),
+    });
+    entries.push({
+      id: "stale-marker",
+      sessionId: "bootstrap",
+      kind: "note",
+      content: "LOOM_BOOTSTRAP_COMPLETE seeded=README.md dir=/some/old/path",
+      createdAt: Date.now(),
+    });
+    // A real session entry that must NOT be deleted
+    entries.push({
+      id: "real-entry",
+      sessionId: "session-abc",
+      kind: "note",
+      content: "some agent output",
+      createdAt: Date.now(),
+    });
+
+    await bootstrapProjectContext(store, tmpDir, [], markerPath);
+
+    expect(existsSync(markerPath)).toBe(true);
+    // Stale bootstrap entries must be gone
+    expect(entries.find((e) => e.id === "stale-readme")).toBeUndefined();
+    expect(entries.find((e) => e.id === "stale-marker")).toBeUndefined();
+    // Real session data must be preserved
+    expect(entries.find((e) => e.id === "real-entry")).toBeDefined();
   });
 
   it("is idempotent: second call is a no-op when marker file exists", async () => {

@@ -14,6 +14,14 @@ export async function bootstrapProjectContext(
   if (markerPath !== undefined) {
     if (existsSync(markerPath)) return;
 
+    // Purge stale bootstrap entries written by the old LanceDB-sentinel path
+    // (pre-dfbef5e behaviour stored README.md + LOOM_BOOTSTRAP_COMPLETE notes
+    // under sessionId "bootstrap"; they pollute every orchestrator context query).
+    let stale = await contextStore.query({ text: "bootstrap", sessionId: "bootstrap", limit: 100 });
+    for (const e of stale) {
+      await contextStore.delete(e.id);
+    }
+
     const filesToSeed = seedFiles ?? DEFAULT_SEED_FILES;
     for (const relPath of filesToSeed) {
       const fullPath = join(workingDir, relPath);
