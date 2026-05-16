@@ -26,6 +26,10 @@ export interface LoomConfig {
   dataDir?: string;
   defaultModelId?: string;
   defaultHarnessType?: string;
+  /** If set, only these model IDs may be used by agents. */
+  allowedModelIds?: string[];
+  /** If set, only these harness types may be used by agents. */
+  allowedHarnessTypes?: string[];
   testCommand?: string;
   maxIterations?: number;
   seedFiles?: string[];

@@ -26,6 +26,10 @@ export interface LoomOptions {
   dataDir?: string;
   /** Fallback model ID for agents that don't specify one */
   defaultModelId?: string;
+  /** If set, only these model IDs may be used by agents. */
+  allowedModelIds?: string[];
+  /** If set, only these harness types may be used by agents. */
+  allowedHarnessTypes?: string[];
   /** Registered harness adapters. Built-in adapters are NOT included — supply all you need. */
   harnessAdapters?: Map<string, HarnessAdapter> | Record<string, HarnessAdapter>;
   /** Reasoning engine. Must be provided. */
@@ -115,6 +119,8 @@ export async function createLoom(opts: LoomOptions): Promise<LoomInstance> {
     ...(sourceControl !== null && { sourceControl }),
     ...(opts.customToolHandlers !== undefined && { customToolHandlers: opts.customToolHandlers }),
     ...(opts.defaultModelId !== undefined && { defaultModelId: opts.defaultModelId }),
+    ...(opts.allowedModelIds && { allowedModelIds: opts.allowedModelIds }),
+    ...(opts.allowedHarnessTypes && { allowedHarnessTypes: opts.allowedHarnessTypes }),
   };
 
   const maxIterations = opts.maxIterations;

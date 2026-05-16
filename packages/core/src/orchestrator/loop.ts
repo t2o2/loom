@@ -18,6 +18,10 @@ export interface OrchestratorDeps {
   roleStore?: RoleStore;
   commandRunner?: CommandRunner;
   defaultModelId?: string;
+  /** If set, only these model IDs may be used by agents. The orchestrator rejects launch_agent with an unlisted modelId. */
+  allowedModelIds?: string[];
+  /** If set, only these harness types may be used by agents. The orchestrator rejects launch_agent with an unlisted type. */
+  allowedHarnessTypes?: string[];
   /** Provide a SourceControl implementation (e.g. GitSourceControl from @loom/source-git). Omit to disable isolation. */
   sourceControl?: SourceControl;
   /** Override the default crypto.randomUUID for generating session/context IDs. */
@@ -84,6 +88,8 @@ export async function runOrchestrator(
         commandRunner: deps.commandRunner,
         onEvent,
         defaultModelId: deps.defaultModelId,
+        allowedModelIds: deps.allowedModelIds,
+        allowedHarnessTypes: deps.allowedHarnessTypes,
         sourceControl,
         generateId,
         customToolHandlers: deps.customToolHandlers,
@@ -120,6 +126,8 @@ interface ExecutionContext {
   commandRunner: CommandRunner | undefined;
   onEvent: ((event: SessionEvent) => void) | undefined;
   defaultModelId: string | undefined;
+  allowedModelIds: string[] | undefined;
+  allowedHarnessTypes: string[] | undefined;
   sourceControl: SourceControl | null;
   generateId: () => string;
   customToolHandlers: Map<string, CustomToolHandler> | undefined;
@@ -161,22 +169,38 @@ async function executeBuiltinTool(
 
   switch (decision.tool) {
     case "launch_agent": {
+      // Harness allowlist check
+      const allowedHarness = ctx.allowedHarnessTypes;
+      if (allowedHarness && allowedHarness.length > 0 && !allowedHarness.includes(decision.harness.type)) {
+        throw new Error(
+          `Harness type "${decision.harness.type}" is not allowed. Allowed types: ${allowedHarness.join(", ")}`,
+        );
+      }
+
       const adapter = harnessAdapters.get(decision.harness.type);
       if (!adapter) throw new Error(`No adapter for harness type: ${decision.harness.type}`);
 
+      // Resolve model ID early so we can check the allowlist before launching
       const role = decision.roleId && roleStore ? await roleStore.get(decision.roleId) : null;
-
-      const harness: HarnessSpec = {
-        ...decision.harness,
-        dockerImage: decision.harness.dockerImage ?? role?.dockerImage,
-      };
-
       const resolvedModelId = decision.model.modelId ?? role?.modelId ?? ctx.defaultModelId;
       if (!resolvedModelId) {
         throw new Error(
           `No modelId resolved for agent "${decision.agentId}". Set defaultModelId in loom.config.js or specify model.modelId in the tool call.`,
         );
       }
+
+      // Model allowlist check
+      const allowedModels = ctx.allowedModelIds;
+      if (allowedModels && allowedModels.length > 0 && !allowedModels.includes(resolvedModelId)) {
+        throw new Error(
+          `Model "${resolvedModelId}" is not allowed. Allowed models: ${allowedModels.join(", ")}`,
+        );
+      }
+
+      const harness: HarnessSpec = {
+        ...decision.harness,
+        dockerImage: decision.harness.dockerImage ?? role?.dockerImage,
+      };
 
       const model: ModelConfig = {
         modelId: resolvedModelId,

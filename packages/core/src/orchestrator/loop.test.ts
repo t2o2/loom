@@ -279,4 +279,118 @@ describe("runOrchestrator", () => {
     const errorEvent = emittedEvents.find((e) => e.type === "error");
     expect(errorEvent).toBeDefined();
   });
+
+  it("rejects launch_agent with a disallowed harness type", async () => {
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        return {
+          tool: "launch_agent",
+          agentId: "a1",
+          task: "do work",
+          harness: { type: "codex", workingDir: "/tmp" },
+          model: { modelId: "gpt-4o" },
+          session: { id: "s1" },
+          context: { scope: "none" as const },
+        };
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "codex",
+      launch: vi.fn(),
+    };
+
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map(["codex", adapter].map((v, i, a) => i % 2 === 0 ? null : [a[i - 1], v]).filter(Boolean) as any),
+      allowedHarnessTypes: ["claude-code"],
+    };
+
+    // Use a proper map
+    const harnessMap = new Map<string, HarnessAdapter>();
+    harnessMap.set("codex", adapter);
+    deps.harnessAdapters = harnessMap;
+
+    await expect(runOrchestrator("task", deps)).rejects.toThrow(
+      'Harness type "codex" is not allowed',
+    );
+  });
+
+  it("rejects launch_agent with a disallowed model ID", async () => {
+    let step = 0;
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        step++;
+        return {
+          tool: "launch_agent",
+          agentId: "a1",
+          task: "do work",
+          harness: { type: "claude-code", workingDir: "/tmp" },
+          model: { modelId: "gpt-4o" },
+          session: { id: "s1" },
+          context: { scope: "none" as const },
+        };
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn(),
+    };
+
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+      allowedModelIds: ["claude-sonnet-4-6", "claude-opus-4-6"],
+    };
+
+    await expect(runOrchestrator("task", deps)).rejects.toThrow(
+      'Model "gpt-4o" is not allowed',
+    );
+  });
+
+  it("allows launch_agent when model and harness are in the allowlists", async () => {
+    let step = 0;
+    const handle = makeAgentHandle("a1");
+
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        step++;
+        if (step === 1) {
+          return {
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "do work",
+            harness: { type: "claude-code", workingDir: "/tmp" },
+            model: { modelId: "claude-sonnet-4-6" },
+            session: { id: "s1" },
+            context: { scope: "none" as const },
+          };
+        }
+        return { tool: "finish", summary: "done" };
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn().mockResolvedValue(handle),
+    };
+
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+      allowedModelIds: ["claude-sonnet-4-6"],
+      allowedHarnessTypes: ["claude-code"],
+    };
+
+    const result = await runOrchestrator("task", deps);
+    expect(result).toBe("done");
+    expect(adapter.launch).toHaveBeenCalledOnce();
+  });
 });

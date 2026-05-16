@@ -94,6 +94,8 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
       sourceControl,
       generateId: randomUUID,
       ...(config.defaultModelId !== undefined && { defaultModelId: config.defaultModelId }),
+      ...(config.allowedModelIds && { allowedModelIds: config.allowedModelIds }),
+      ...(config.allowedHarnessTypes && { allowedHarnessTypes: config.allowedHarnessTypes }),
     },
   };
 }

@@ -6,3 +6,4 @@ dist/
 *.lancedb/
 *.db
 .env
+packages/cli/loom.config.js
