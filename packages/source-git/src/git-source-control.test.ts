@@ -126,6 +126,51 @@ describe("GitSourceControl", () => {
     await handle!.remove();
   });
 
+  it("uses commitMessage for the auto-commit when provided", async () => {
+    const repo = tempDir();
+    await initGitRepo(repo);
+    const sc = new GitSourceControl();
+
+    const handle = await sc.createIsolation(repo, `impl-agent-msg-${Date.now()}`);
+    expect(handle).not.toBeNull();
+
+    writeFileSync(join(handle!.path, "work.ts"), "export const WORK = true;\n");
+
+    const result = await sc.mergeIsolation(repo, handle!, "feat: implement the thing");
+    expect(result.merged).toBe(true);
+
+    // The auto-commit on the worktree branch should use the provided message
+    const { stdout: log } = await exec(
+      "git", ["log", "--oneline", (handle as { branch: string }).branch],
+      { cwd: repo },
+    );
+    expect(log).toContain("feat: implement the thing");
+
+    await handle!.remove();
+  });
+
+  it("falls back to branch-based message when no commitMessage provided", async () => {
+    const repo = tempDir();
+    await initGitRepo(repo);
+    const sc = new GitSourceControl();
+
+    const handle = await sc.createIsolation(repo, `impl-agent-fb-${Date.now()}`);
+    expect(handle).not.toBeNull();
+
+    writeFileSync(join(handle!.path, "work.ts"), "export const WORK = true;\n");
+
+    const result = await sc.mergeIsolation(repo, handle!);
+    expect(result.merged).toBe(true);
+
+    const { stdout: log } = await exec(
+      "git", ["log", "--oneline", (handle as { branch: string }).branch],
+      { cwd: repo },
+    );
+    expect(log).toContain("loom: auto-commit agent work");
+
+    await handle!.remove();
+  });
+
   it("auto-commits both modified and untracked files", async () => {
     const repo = tempDir();
     await initGitRepo(repo);
