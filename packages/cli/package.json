@@ -19,6 +19,7 @@
     "@loom/source-git": "workspace:*",
     "@loom/presets": "workspace:*",
     "@loom/reasoning-claude": "workspace:*",
+    "@loom/reasoning-zai": "workspace:*",
     "@loom/store-sqlite": "workspace:*",
     "@loom/store-lance": "workspace:*",
     "@loom/runtime-docker": "workspace:*"
