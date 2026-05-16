@@ -112,10 +112,11 @@ export async function runOrchestrator(
 
     return `Reached max iterations (${maxIterations}) without finishing.`;
   } finally {
-    // Auto-merge any remaining agent worktrees back into the codebase
-    // before cleaning them up. This ensures work is never silently lost
-    // when the orchestrator finishes (or crashes) without explicit merge.
+    // Auto-merge any remaining agent worktrees back into the codebase.
+    // On success, remove the worktree. On failure, leave it intact so the
+    // user can inspect conflicts or recover work manually.
     for (const [agentId, isolation] of agentWorktrees.entries()) {
+      let mergeSucceeded = false;
       if (sourceControl) {
         try {
           const { merged, output } = await sourceControl.mergeIsolation(
@@ -123,6 +124,7 @@ export async function runOrchestrator(
             isolation,
             `auto-merge: agent ${agentId} (orchestrator exit)`,
           );
+          mergeSucceeded = merged;
           const event: SessionEvent = merged
             ? { type: "text_output", agentId, content: `Auto-merged agent ${agentId} work: ${output}`, timestamp: Date.now() }
             : { type: "error", agentId, message: `Auto-merge failed for agent ${agentId}: ${output}`, timestamp: Date.now() };
@@ -135,7 +137,9 @@ export async function runOrchestrator(
           onEvent?.(event);
         }
       }
-      await isolation.remove();
+      if (mergeSucceeded) {
+        await isolation.remove();
+      }
     }
   }
 }

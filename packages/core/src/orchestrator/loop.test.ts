@@ -565,7 +565,7 @@ describe("runOrchestrator", () => {
     expect(isolation.remove).toHaveBeenCalled();
   });
 
-  it("auto-merge emits error event on merge failure but still cleans up worktree", async () => {
+  it("auto-merge emits error event on merge failure and leaves worktree intact", async () => {
     let step = 0;
     const handle = makeAgentHandle("a1");
 
@@ -620,8 +620,8 @@ describe("runOrchestrator", () => {
 
     // Merge should have been attempted
     expect(sourceControl.mergeIsolation).toHaveBeenCalledOnce();
-    // Worktree should still be cleaned up even though merge failed
-    expect(isolation.remove).toHaveBeenCalled();
+    // Worktree must NOT be removed so the user can recover their work
+    expect(isolation.remove).not.toHaveBeenCalled();
     // An error event for the merge failure should be emitted
     const mergeError = emittedEvents.find(
       (e) => e.type === "error" && "message" in e && (e as any).message.includes("Auto-merge failed"),
@@ -629,7 +629,7 @@ describe("runOrchestrator", () => {
     expect(mergeError).toBeDefined();
   });
 
-  it("auto-merge emits error event on merge exception but still cleans up worktree", async () => {
+  it("auto-merge emits error event on merge exception and leaves worktree intact", async () => {
     let step = 0;
     const handle = makeAgentHandle("a1");
 
@@ -680,9 +680,72 @@ describe("runOrchestrator", () => {
     });
 
     expect(sourceControl.mergeIsolation).toHaveBeenCalledOnce();
-    expect(isolation.remove).toHaveBeenCalled();
+    // Worktree must NOT be removed when merge threw — leave it for manual recovery
+    expect(isolation.remove).not.toHaveBeenCalled();
     const mergeError = emittedEvents.find(
       (e) => e.type === "error" && "message" in e && (e as any).message.includes("Auto-merge error"),
+    );
+    expect(mergeError).toBeDefined();
+  });
+
+  it("explicit merge_agent_work leaves worktree intact when merge fails", async () => {
+    let step = 0;
+    const handle = makeAgentHandle("a1");
+
+    const isolation: IsolationHandle = {
+      path: "/tmp/loom-a1-worktree",
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const sourceControl: SourceControl = {
+      createIsolation: vi.fn().mockResolvedValue(isolation),
+      mergeIsolation: vi.fn().mockResolvedValue({
+        merged: false,
+        output: "CONFLICT (content): Merge conflict in src/index.ts",
+      }),
+    };
+
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        step++;
+        if (step === 1) {
+          return {
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "do work",
+            harness: { type: "claude-code" as const, workingDir: "/tmp" },
+            model: { modelId: "claude-sonnet-4-6" },
+            session: { id: "s1" },
+            context: { scope: "none" as const },
+          };
+        }
+        if (step === 2) return { tool: "merge_agent_work", agentId: "a1", commitMessage: "feat: done" };
+        return { tool: "finish", summary: "done" };
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn().mockResolvedValue(handle),
+    };
+
+    const emittedEvents: SessionEvent[] = [];
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+      sourceControl,
+    };
+
+    await runOrchestrator("task", deps, {
+      onEvent: (e) => emittedEvents.push(e),
+    });
+
+    // merge_agent_work failed — worktree must be left for manual conflict resolution
+    expect(isolation.remove).not.toHaveBeenCalled();
+    const mergeError = emittedEvents.find(
+      (e) => e.type === "error" && "message" in e && (e as any).message.includes("Merge conflict"),
     );
     expect(mergeError).toBeDefined();
   });
