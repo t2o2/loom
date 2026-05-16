@@ -1,5 +1,6 @@
 import * as lancedb from "@lancedb/lancedb";
 import type { ContextStore, ContextEntry, ContextQuery } from "@loom/core";
+import { localEmbedding } from "./embed.js";
 
 export type EmbedFn = (text: string) => Promise<number[]>;
 
@@ -12,9 +13,9 @@ interface LanceRow {
   vector: number[];
 }
 
-const EMBEDDING_DIM = 384;
+const EMBEDDING_DIM = 768;
 
-async function simpleEmbedding(text: string): Promise<number[]> {
+export async function simpleEmbedding(text: string): Promise<number[]> {
   const vec = new Array<number>(EMBEDDING_DIM).fill(0);
   const bytes = Buffer.from(text.toLowerCase(), "utf8");
   for (let i = 0; i < bytes.length; i++) {
@@ -34,7 +35,7 @@ export class LanceContextStore implements ContextStore {
   private readonly dbPath: string;
   private readonly embed: EmbedFn;
 
-  constructor(dbPath: string, embed: EmbedFn = simpleEmbedding) {
+  constructor(dbPath: string, embed: EmbedFn = localEmbedding) {
     this.dbPath = dbPath;
     this.embed = embed;
   }
