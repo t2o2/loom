@@ -13,14 +13,14 @@ const STATUS_COLOR: Record<string, string> = {
 
 // Full class strings — do not interpolate, Tailwind purge requires literals
 const AGENT_PALETTES = [
-  { bg: "bg-blue-700", text: "text-blue-200" },
-  { bg: "bg-purple-700", text: "text-purple-200" },
-  { bg: "bg-teal-700", text: "text-teal-200" },
-  { bg: "bg-orange-700", text: "text-orange-200" },
-  { bg: "bg-pink-700", text: "text-pink-200" },
-  { bg: "bg-indigo-700", text: "text-indigo-200" },
-  { bg: "bg-amber-700", text: "text-amber-200" },
-  { bg: "bg-cyan-700", text: "text-cyan-200" },
+  { bg: "bg-blue-700", text: "text-blue-200", border: "border-blue-700" },
+  { bg: "bg-purple-700", text: "text-purple-200", border: "border-purple-700" },
+  { bg: "bg-teal-700", text: "text-teal-200", border: "border-teal-700" },
+  { bg: "bg-orange-700", text: "text-orange-200", border: "border-orange-700" },
+  { bg: "bg-pink-700", text: "text-pink-200", border: "border-pink-700" },
+  { bg: "bg-indigo-700", text: "text-indigo-200", border: "border-indigo-700" },
+  { bg: "bg-amber-700", text: "text-amber-200", border: "border-amber-700" },
+  { bg: "bg-cyan-700", text: "text-cyan-200", border: "border-cyan-700" },
 ];
 
 function agentPalette(agentId: string) {
@@ -232,46 +232,106 @@ function MessageInput({ sessionId, onSend, disabled }: {
   );
 }
 
+const EXPANDABLE_TYPES = new Set([
+  "text_output", "tool_call", "tool_result", "agent_result", "agent_question",
+  "error", "orchestrator_status", "user_message",
+]);
+
+function ExpandedDetail({ event }: { event: SessionEvent }) {
+  const label = event["type"] as string;
+  let content = "";
+
+  if (label === "text_output") {
+    content = String(event["content"] ?? "");
+  } else if (label === "tool_call") {
+    const input = event["toolInput"];
+    content = `tool: ${String(event["toolName"] ?? "")}\n\n${JSON.stringify(input, null, 2)}`;
+  } else if (label === "tool_result") {
+    const isError = event["isError"] as boolean;
+    content = `tool: ${String(event["toolName"] ?? "")}${isError ? "  [ERROR]" : ""}\n\n${String(event["output"] ?? "")}`;
+  } else if (label === "agent_result") {
+    content = String(event["summary"] ?? "");
+  } else if (label === "agent_question") {
+    const ctx = event["context"];
+    content = `question:\n${String(event["question"] ?? "")}${ctx ? `\n\ncontext:\n${String(ctx)}` : ""}`;
+  } else if (label === "error") {
+    content = String(event["message"] ?? "");
+  } else if (label === "orchestrator_status") {
+    content = String(event["message"] ?? "");
+  } else if (label === "user_message") {
+    content = String(event["content"] ?? "");
+  } else {
+    content = JSON.stringify(event, null, 2);
+  }
+
+  return (
+    <pre className="mt-1 mb-0.5 ml-2 mr-1 rounded bg-gray-900 p-2 text-xs text-gray-300 whitespace-pre-wrap break-words max-h-80 overflow-y-auto">
+      {content}
+    </pre>
+  );
+}
+
 function EventRow({ event, onSelectAgent }: {
   event: SessionEvent;
   onSelectAgent: (agentId: string) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const time = new Date(event.timestamp).toLocaleTimeString();
   const label = event["type"] as string;
   const agentId = event["agentId"] != null ? String(event["agentId"]) : null;
-
-  let detail = "";
-  if (label === "text_output") detail = String(event["content"] ?? "").slice(0, 120);
-  else if (label === "tool_call") detail = String(event["toolName"] ?? "");
-  else if (label === "error") detail = String(event["message"] ?? "");
-  else if (label === "agent_started") detail = `${String(event["harnessType"] ?? "")}/${String(event["modelId"] ?? "")}`;
-  else if (label === "orchestrator_status") detail = String(event["message"] ?? "");
-  else if (label === "agent_completed") detail = `exit=${event["exitCode"] ?? "?"}`;
-  else if (label === "agent_result") detail = `exit=${event["exitCode"] ?? "?"}: ${String(event["summary"] ?? "").slice(0, 80)}`;
-  else detail = JSON.stringify(event).slice(0, 80);
-
   const palette = agentId ? agentPalette(agentId) : null;
+  const canExpand = EXPANDABLE_TYPES.has(label);
+
+  let summary = "";
+  if (label === "text_output") summary = String(event["content"] ?? "").slice(0, 120);
+  else if (label === "tool_call") summary = String(event["toolName"] ?? "");
+  else if (label === "tool_result") summary = `${String(event["toolName"] ?? "")}${event["isError"] ? " [err]" : ""}`;
+  else if (label === "error") summary = String(event["message"] ?? "").slice(0, 120);
+  else if (label === "agent_started") summary = `${String(event["harnessType"] ?? "")}/${String(event["modelId"] ?? "")}`;
+  else if (label === "orchestrator_status") summary = String(event["message"] ?? "").slice(0, 120);
+  else if (label === "agent_completed") summary = `exit=${event["exitCode"] ?? "?"}`;
+  else if (label === "agent_result") summary = `exit=${event["exitCode"] ?? "?"}: ${String(event["summary"] ?? "").slice(0, 80)}`;
+  else if (label === "user_message") summary = String(event["content"] ?? "").slice(0, 120);
+  else if (label === "agent_question") summary = String(event["question"] ?? "").slice(0, 120);
+  else summary = JSON.stringify(event).slice(0, 80);
+
+  const borderClass = palette
+    ? palette.border
+    : label === "user_message"
+    ? "border-gray-500"
+    : label === "orchestrator_status"
+    ? "border-indigo-600"
+    : "border-gray-700";
 
   return (
-    <div className="flex gap-2 py-0.5 text-xs items-center">
-      <span className="shrink-0 text-gray-500">{time}</span>
-      {agentId && palette ? (
-        <button
-          className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] ${palette.bg} ${palette.text} hover:opacity-80 transition-opacity`}
-          onClick={() => onSelectAgent(agentId)}
-          title={`Filter events for ${agentId}`}
-        >
-          {shortId(agentId)}
-        </button>
-      ) : label === "user_message" ? (
-        <span className="shrink-0 rounded px-1.5 py-0 text-[10px] font-mono bg-gray-600 text-gray-200">user</span>
-      ) : label === "orchestrator_status" ? (
-        <span className="shrink-0 rounded px-1.5 py-0 text-[10px] font-mono bg-indigo-600 text-indigo-100">orch</span>
-      ) : (
-        <span className="shrink-0 w-14" />
-      )}
-      <span className="shrink-0 w-28 text-gray-400 truncate">{label}</span>
-      <span className="text-gray-300 truncate">{detail}</span>
+    <div className={`border-l-4 pl-2 mb-0.5 ${borderClass}`}>
+      <div
+        className={`flex gap-2 py-0.5 text-xs items-center${canExpand ? " cursor-pointer hover:bg-gray-800/60 rounded-r" : ""}`}
+        onClick={canExpand ? () => setExpanded((p) => !p) : undefined}
+      >
+        <span className="shrink-0 text-gray-500">{time}</span>
+        {agentId && palette ? (
+          <button
+            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] ${palette.bg} ${palette.text} hover:opacity-80 transition-opacity`}
+            onClick={(e) => { e.stopPropagation(); onSelectAgent(agentId); }}
+            title={`Filter events for ${agentId}`}
+          >
+            {shortId(agentId)}
+          </button>
+        ) : label === "user_message" ? (
+          <span className="shrink-0 rounded px-1.5 py-0 text-[10px] font-mono bg-gray-600 text-gray-200">user</span>
+        ) : label === "orchestrator_status" ? (
+          <span className="shrink-0 rounded px-1.5 py-0 text-[10px] font-mono bg-indigo-600 text-indigo-100">orch</span>
+        ) : (
+          <span className="shrink-0 w-14" />
+        )}
+        <span className="shrink-0 w-28 text-gray-400 truncate">{label}</span>
+        <span className="flex-1 text-gray-300 truncate">{summary}</span>
+        {canExpand && (
+          <span className="shrink-0 text-gray-600 text-[9px] pr-1">{expanded ? "▲" : "▼"}</span>
+        )}
+      </div>
+      {expanded && canExpand && <ExpandedDetail event={event} />}
     </div>
   );
 }
