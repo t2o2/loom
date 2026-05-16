@@ -12,8 +12,12 @@ export interface ReasoningJsonConfig {
   engine: string;
   /** Path to the CLI binary (engine-specific). */
   cliPath?: string;
-  /** Default model ID passed to the engine. */
+  /** Deprecated alias for models.advisor. */
   defaultModelId?: string;
+  /** Model used by the orchestrator/reasoning engine. Prefer models.advisor. */
+  advisorModelId?: string;
+  /** Default model for launched implementation agents. Prefer models.implementer. */
+  defaultAgentModelId?: string;
   /** Default harness type. */
   defaultHarnessType?: string;
   /** Test command override. */
@@ -22,8 +26,18 @@ export interface ReasoningJsonConfig {
   maxIterations?: number;
 }
 
+export interface ModelCategoryConfig {
+  /** Model used for smart orchestration/advice decisions. */
+  advisor?: string;
+  /** Default model used for heavy-lifting implementation agents. */
+  implementer?: string;
+}
+
 export interface LoomConfig {
   dataDir?: string;
+  /** Canonical two-category model configuration. */
+  models?: ModelCategoryConfig;
+  /** Deprecated alias for models.implementer. */
   defaultModelId?: string;
   defaultHarnessType?: string;
   /** If set, only these model IDs may be used by agents. */
@@ -41,7 +55,7 @@ export interface LoomConfig {
    *
    * Accepts three forms:
    * 1. A `ReasoningJsonConfig` object (for loom.config.json):
-   *      `{ "engine": "claude-cli", "defaultModelId": "claude-sonnet-4-6" }`
+   *      `{ "engine": "claude-cli" }`
    * 2. A `ReasoningEngine` instance (for loom.config.js):
    *      `new ClaudeCliReasoningEngine(...)`
    * 3. A factory function `(roles) => ReasoningEngine` (for loom.config.js):

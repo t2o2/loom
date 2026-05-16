@@ -25,6 +25,16 @@ describe("createSession", () => {
     const s = await store.getSession("s1");
     expect(s?.task).toBe("task");
   });
+
+  it("returns the existing session when createSession is called with a duplicate id", async () => {
+    await store.createSession("s1", "original task");
+    await store.appendEvent("s1", { type: "user_message", content: "hello", timestamp: 1 });
+
+    const duplicate = await store.createSession("s1", "new task");
+
+    expect(duplicate.task).toBe("original task");
+    expect(duplicate.events).toHaveLength(1);
+  });
 });
 
 describe("appendEvent / getEvents", () => {

@@ -19,9 +19,9 @@ export async function cmdChat(task: string): Promise<void> {
     process.exit(1);
   }
 
-  const modelId = config.defaultModelId;
+  const modelId = orchestratorDeps.defaultModelId;
   if (!modelId) {
-    console.error("defaultModelId is required in loom.config.js for chat mode.");
+    console.error("models.implementer/defaultModelId is required in loom.config.js for chat mode.");
     process.exit(1);
   }
 

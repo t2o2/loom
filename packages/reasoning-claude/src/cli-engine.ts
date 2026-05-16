@@ -40,13 +40,18 @@ function runClaude(
 export interface ReasoningConfig {
   testCommand?: string;
   maxIterations?: number;
+  /** Model used by the orchestrator/reasoning CLI itself. */
+  advisorModelId?: string;
+  /** Default model Loom asks launched implementation agents to use. */
+  defaultAgentModelId?: string;
+  /** Deprecated alias kept for compatibility; prefer advisorModelId/defaultAgentModelId. */
   defaultModelId?: string;
   defaultHarnessType?: string;
 }
 
 function buildSystemPrompt(config: ReasoningConfig, roles: Role[]): string {
   const testCmd = config.testCommand ?? "<test-command>";
-  const modelId = config.defaultModelId ?? "<model-id>";
+  const modelId = config.defaultAgentModelId ?? config.defaultModelId ?? "<agent-model-id>";
   const harnessType = config.defaultHarnessType ?? "claude-code";
   const maxIter = config.maxIterations ?? 20;
 
@@ -59,13 +64,13 @@ Respond with ONLY a JSON object — no markdown, no explanation, just raw JSON.
 
 Each launch_agent specifies four independent dimensions:
   harness  — where/how the agent runs (type, workingDir, optional dockerImage). Default harness type: "${harnessType}".
-  model    — which LLM and its config (modelId, systemPrompt, allowedTools, temperature)
-  session  — the agent's own event log (id, optional forkFromId)
+  model    — which LLM and its config (modelId, systemPrompt, allowedTools, temperature). Omit modelId to use Loom's configured implementation model.
+  session  — the agent's own event log (id is optional and orchestrator-owned; only set forkFromId/forkAtEventIndex when forking)
   context  — what memory the agent starts with (scope: none|session|project)
 roleId is an optional preset that fills in model and harness defaults.
 
 Available tools (respond with exactly one):
-- {"tool":"launch_agent","agentId":"<id>","task":"<task>","harness":{"type":"${harnessType}","workingDir":"<dir>"},"model":{"modelId":"${modelId}"},"session":{"id":"<uuid>"},"context":{"scope":"project"},"roleId":"<role>"}
+- {"tool":"launch_agent","agentId":"<id>","task":"<task>","harness":{"type":"${harnessType}","workingDir":"<dir>"},"model":{"modelId":"${modelId}"},"session":{},"context":{"scope":"project"},"roleId":"<role>"}
 - {"tool":"wait_for_agent","agentId":"<id>","timeoutMs":300000}
 - {"tool":"merge_agent_work","agentId":"<id>","commitMessage":"<msg>"}
 - {"tool":"kill_agent","agentId":"<id>"}
@@ -149,11 +154,13 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export class ClaudeCliReasoningEngine implements ReasoningEngine {
   private claudePath: string;
   private workingDir: string;
+  private advisorModelId: string | undefined;
   private systemPrompt: string;
 
   constructor(claudePath = "claude", workingDir = process.cwd(), roles: Role[] = [], config: ReasoningConfig = {}) {
     this.claudePath = claudePath;
     this.workingDir = workingDir;
+    this.advisorModelId = config.advisorModelId ?? config.defaultModelId;
     this.systemPrompt = buildSystemPrompt(config, roles);
   }
 
@@ -169,9 +176,12 @@ export class ClaudeCliReasoningEngine implements ReasoningEngine {
       try {
         // Disallow all file/shell tools so the reasoning engine only returns JSON decisions.
         // It must delegate actual work to coding agents, not do it itself.
+        const args = ["--print", "--output-format", "json", "--disallowed-tools", "Bash Edit Write Read Glob Grep WebFetch WebSearch Task"];
+        if (this.advisorModelId) args.push("--model", this.advisorModelId);
+
         const stdout = await runClaude(
           this.claudePath,
-          ["--print", "--output-format", "json", "--disallowed-tools", "Bash Edit Write Read Glob Grep WebFetch WebSearch Task"],
+          args,
           prompt,
           this.workingDir,
           60_000,

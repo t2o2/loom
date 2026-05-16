@@ -33,11 +33,17 @@ export class SqliteSessionStore implements SessionStore {
 
   async createSession(id: string, task: string): Promise<Session> {
     const now = Date.now();
-    this.db
+    const result = this.db
       .prepare(
-        "INSERT INTO sessions (id, task, created_at) VALUES (?, ?, ?)",
+        "INSERT OR IGNORE INTO sessions (id, task, created_at) VALUES (?, ?, ?)",
       )
       .run(id, task, now);
+
+    if (result.changes === 0) {
+      const existing = await this.getSession(id);
+      if (existing) return existing;
+    }
+
     return { id, task, createdAt: now, events: [] };
   }
 

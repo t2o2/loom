@@ -51,27 +51,51 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
       "No reasoning engine configured.\n\n" +
       "Add a loom.config.json to your project:\n\n" +
       '  {\n' +
-      '    "reasoning": {\n' +
-      '      "engine": "claude-cli",\n' +
-      '      "defaultModelId": "claude-sonnet-4-6"\n' +
-      '    }\n' +
+      '    "models": {\n' +
+      '      "advisor": "claude-opus-4-6",\n' +
+      '      "implementer": "claude-sonnet-4-6"\n' +
+      '    },\n' +
+      '    "reasoning": { "engine": "claude-cli" }\n' +
       '  }\n' +
       "\nOr use loom.config.js for advanced setups:\n\n" +
       "  import { ClaudeCliReasoningEngine } from \"@loom/reasoning-claude\";\n" +
       "  export default {\n" +
+      "    models: { advisor: \"claude-opus-4-6\", implementer: \"claude-sonnet-4-6\" },\n" +
       "    reasoning: (roles) => new ClaudeCliReasoningEngine(\"claude\", process.cwd(), roles, {\n" +
-      "      defaultModelId: \"claude-sonnet-4-6\",\n" +
+      "      advisorModelId: \"claude-opus-4-6\",\n" +
+      "      defaultAgentModelId: \"claude-sonnet-4-6\",\n" +
       "    }),\n" +
       "  };\n",
     );
   }
 
+  const reasoningJsonConfig = typeof reasoningConfig === "object"
+    && reasoningConfig !== null
+    && "engine" in reasoningConfig
+    && typeof reasoningConfig.engine === "string"
+    ? reasoningConfig as ReasoningJsonConfig
+    : undefined;
+
+  const legacyReasoningModelId = reasoningJsonConfig?.defaultModelId;
+  const advisorModelId = config.models?.advisor
+    ?? reasoningJsonConfig?.advisorModelId
+    ?? legacyReasoningModelId;
+  const implementerModelId = config.models?.implementer
+    ?? config.defaultModelId
+    ?? reasoningJsonConfig?.defaultAgentModelId
+    ?? legacyReasoningModelId;
+
   let reasoning: ReasoningEngine;
   if (typeof reasoningConfig === "function") {
     reasoning = reasoningConfig(roles);
-  } else if ("engine" in reasoningConfig && typeof reasoningConfig.engine === "string") {
-    // JSON config: resolve via registry
-    reasoning = resolveReasoning(reasoningConfig as ReasoningJsonConfig, roles);
+  } else if (reasoningJsonConfig) {
+    // JSON config: resolve via registry, with the canonical models.* aliases normalized.
+    const effectiveReasoningConfig: ReasoningJsonConfig = {
+      ...reasoningJsonConfig,
+      ...(advisorModelId !== undefined && { advisorModelId }),
+      ...(implementerModelId !== undefined && { defaultAgentModelId: implementerModelId }),
+    };
+    reasoning = resolveReasoning(effectiveReasoningConfig, roles);
   } else {
     // Already a ReasoningEngine instance
     reasoning = reasoningConfig as ReasoningEngine;
@@ -93,7 +117,7 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
       commandRunner,
       sourceControl,
       generateId: randomUUID,
-      ...(config.defaultModelId !== undefined && { defaultModelId: config.defaultModelId }),
+      ...(implementerModelId !== undefined && { defaultModelId: implementerModelId }),
       ...(config.allowedModelIds && { allowedModelIds: config.allowedModelIds }),
       ...(config.allowedHarnessTypes && { allowedHarnessTypes: config.allowedHarnessTypes }),
     },

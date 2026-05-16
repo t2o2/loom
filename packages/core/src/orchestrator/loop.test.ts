@@ -145,6 +145,48 @@ describe("runOrchestrator", () => {
     expect(adapter.launch).toHaveBeenCalledOnce();
   });
 
+  it("generates an agent session id when reasoning omits session.id", async () => {
+    let step = 0;
+    const handle = makeAgentHandle("a1");
+    const sessionStore = makeSessionStore();
+    const ids = ["orchestrator-session", "generated-agent-session"];
+
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        step++;
+        if (step === 1) {
+          return {
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "build it",
+            harness: { type: "claude-code" as const, workingDir: "/tmp" },
+            model: { modelId: "claude-opus-4-6" },
+            session: {},
+            context: { scope: "none" as const },
+          };
+        }
+        return { tool: "finish", summary: "launched" };
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn().mockResolvedValue(handle),
+    };
+
+    const result = await runOrchestrator("build a thing", {
+      reasoning,
+      sessionStore,
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+      generateId: () => ids.shift() ?? "unexpected-id",
+    });
+
+    expect(result).toBe("launched");
+    const sessions = await sessionStore.listSessions();
+    expect(sessions.map((s) => s.id)).toContain("generated-agent-session");
+  });
+
   it("stops after max iterations", async () => {
     const reasoning: ReasoningEngine = {
       async decide() {

@@ -217,7 +217,7 @@ async function executeBuiltinTool(
       const resolvedModelId = decision.model.modelId ?? role?.modelId ?? ctx.defaultModelId;
       if (!resolvedModelId) {
         throw new Error(
-          `No modelId resolved for agent "${decision.agentId}". Set defaultModelId in loom.config.js or specify model.modelId in the tool call.`,
+          `No modelId resolved for agent "${decision.agentId}". Set models.implementer/defaultModelId in loom.config.js or specify model.modelId in the tool call.`,
         );
       }
 
@@ -243,17 +243,26 @@ async function executeBuiltinTool(
       };
 
       const agentSessionSpec = decision.session;
+      let agentSessionId = agentSessionSpec.id;
+      if (agentSessionId && await sessionStore.getSession(agentSessionId)) {
+        // LLM-generated IDs are not trustworthy: they may be placeholders or
+        // repeated across iterations. Prefer a fresh orchestrator-owned ID over
+        // appending unrelated agent events to an existing session.
+        agentSessionId = undefined;
+      }
+      agentSessionId ??= generateId();
+
       if (agentSessionSpec.forkFromId) {
         const sourceSession = await sessionStore.getSession(agentSessionSpec.forkFromId);
         if (sourceSession) {
-          const forked = forkSession(sourceSession, agentSessionSpec.id, agentSessionSpec.forkAtEventIndex);
+          const forked = forkSession(sourceSession, agentSessionId, agentSessionSpec.forkAtEventIndex);
           await sessionStore.createSession(forked.id, forked.task);
           for (const event of forked.events) {
             await sessionStore.appendEvent(forked.id, event);
           }
         }
       } else {
-        await sessionStore.createSession(agentSessionSpec.id, decision.task);
+        await sessionStore.createSession(agentSessionId, decision.task);
       }
 
       let taskWithContext = decision.task;
@@ -262,7 +271,7 @@ async function executeBuiltinTool(
         const results = await contextStore.query({
           text: decision.task,
           limit: 5,
-          sessionId: contextScope === "session" ? (decision.context.sessionId ?? agentSessionSpec.id) : undefined,
+          sessionId: contextScope === "session" ? (decision.context.sessionId ?? agentSessionId) : undefined,
         });
         if (results.length > 0) {
           const snippets = results.map((r) => `[${r.kind}] ${r.content}`).join("\n\n");
@@ -281,7 +290,7 @@ async function executeBuiltinTool(
 
       let lastText = "";
       handle.onEvent((event: SessionEvent) => {
-        void sessionStore.appendEvent(agentSessionSpec.id, event);
+        void sessionStore.appendEvent(agentSessionId, event);
         void sessionStore.appendEvent(orchestratorSessionId, event);
         onEvent?.(event);
         if (event.type === "text_output") lastText = event.content;

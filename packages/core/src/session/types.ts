@@ -9,6 +9,8 @@ export const SessionEventTypeSchema = z.enum([
   "agent_completed",
   "agent_question",
   "user_message",
+  "agent_result",
+  "orchestrator_status",
 ]);
 
 export type SessionEventType = z.infer<typeof SessionEventTypeSchema>;
@@ -96,7 +98,7 @@ export const SessionSchema = z.object({
 export type Session = z.infer<typeof SessionSchema>;
 
 export const SessionSpecSchema = z.object({
-  id: z.string(),
+  id: z.string().optional(),
   forkFromId: z.string().optional(),
   forkAtEventIndex: z.number().int().nonnegative().optional(),
 });

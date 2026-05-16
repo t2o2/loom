@@ -35,6 +35,8 @@ registerReasoningEngine("claude-cli", (roles, cfg) => {
     roles,
     {
       ...(cfg.defaultModelId != null ? { defaultModelId: cfg.defaultModelId } : {}),
+      ...(cfg.advisorModelId != null ? { advisorModelId: cfg.advisorModelId } : {}),
+      ...(cfg.defaultAgentModelId != null ? { defaultAgentModelId: cfg.defaultAgentModelId } : {}),
       ...(cfg.defaultHarnessType != null ? { defaultHarnessType: cfg.defaultHarnessType } : {}),
       ...(cfg.testCommand != null ? { testCommand: cfg.testCommand } : {}),
       ...(cfg.maxIterations != null ? { maxIterations: cfg.maxIterations } : {}),
