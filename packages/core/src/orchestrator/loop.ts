@@ -1,3 +1,4 @@
+import { randomBytes } from "crypto";
 import type { ReasoningEngine, OrchestratorObservation, CommandRunner, AnyTool, CustomToolHandler, IsolationHandle, SourceControl, OrchestratorSnapshot, AgentSnapshot, OrchestratorCommandBus } from "./ports.js";
 import type { OrchestratorTool } from "./tools.js";
 import { OrchestratorToolSchema } from "./tools.js";
@@ -323,16 +324,25 @@ async function executeBuiltinTool(
         }
       }
 
-      const isolation = sourceControl ? await sourceControl.createIsolation(workingDir, decision.agentId) : null;
-      const agentWorkDir = isolation?.path ?? workingDir;
-      if (isolation) {
-        agentWorktrees.set(decision.agentId, isolation);
+      // Ensure the agentId is unique within this session — the LLM may reuse
+      // the same name (e.g. two "implementer" agents). Append a 6-char hex
+      // nonce when the requested ID is already occupied so all tracking Maps
+      // stay consistent and neither agent handle is overwritten.
+      let effectiveAgentId = decision.agentId;
+      if (activeAgents.has(effectiveAgentId) || agentSnapshots.has(effectiveAgentId)) {
+        effectiveAgentId = `${decision.agentId}-${randomBytes(3).toString("hex")}`;
       }
 
-      const handle = await adapter.launch(decision.agentId, taskWithContext, { ...harness, workingDir: agentWorkDir }, model);
-      activeAgents.set(decision.agentId, handle);
-      agentSnapshots.set(decision.agentId, {
-        agentId: decision.agentId,
+      const isolation = sourceControl ? await sourceControl.createIsolation(workingDir, effectiveAgentId) : null;
+      const agentWorkDir = isolation?.path ?? workingDir;
+      if (isolation) {
+        agentWorktrees.set(effectiveAgentId, isolation);
+      }
+
+      const handle = await adapter.launch(effectiveAgentId, taskWithContext, { ...harness, workingDir: agentWorkDir }, model);
+      activeAgents.set(effectiveAgentId, handle);
+      agentSnapshots.set(effectiveAgentId, {
+        agentId: effectiveAgentId,
         status: handle.status,
         modelId: model.modelId,
         harnessType: decision.harness.type,
@@ -346,14 +356,14 @@ async function executeBuiltinTool(
         onEvent?.(event);
         if (event.type === "text_output") lastText = event.content;
         if (event.type === "agent_completed") {
-          agentSummaries.set(decision.agentId, { lastText, exitCode: event.exitCode });
+          agentSummaries.set(effectiveAgentId, { lastText, exitCode: event.exitCode });
         }
       });
 
       await emit(
         {
           type: "agent_started",
-          agentId: decision.agentId,
+          agentId: effectiveAgentId,
           harnessType: decision.harness.type,
           modelId: model.modelId,
           timestamp: Date.now(),

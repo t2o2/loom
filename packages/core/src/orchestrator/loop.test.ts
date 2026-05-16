@@ -908,4 +908,72 @@ describe("runOrchestrator", () => {
     expect(sourceControl.mergeIsolation).toHaveBeenCalledOnce();
     expect(isolation.remove).toHaveBeenCalled();
   });
+
+  it("deduplicates agentId when the same name is launched twice", async () => {
+    let step = 0;
+    const handle1 = makeAgentHandle("a1");
+    const handle2 = makeAgentHandle("a1");
+    let observedActiveAgents: Array<{ agentId: string }> = [];
+
+    const reasoning: ReasoningEngine = {
+      async decide(obs) {
+        step++;
+        if (step === 1) {
+          // First launch — agentId "a1"
+          return [{
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "part A",
+            harness: { type: "claude-code" as const, workingDir: "/tmp" },
+            model: { modelId: "claude-sonnet-4-6" },
+            session: { id: "s-a" },
+            context: { scope: "none" as const },
+          }];
+        }
+        if (step === 2) {
+          // Second launch — same agentId "a1" while first is still active
+          return [{
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "part B",
+            harness: { type: "claude-code" as const, workingDir: "/tmp" },
+            model: { modelId: "claude-sonnet-4-6" },
+            session: { id: "s-b" },
+            context: { scope: "none" as const },
+          }];
+        }
+        // Capture the observation on the third step, then finish
+        observedActiveAgents = obs.activeAgents.map((a) => ({ agentId: a.agentId }));
+        return [{ tool: "finish", summary: "done" }];
+      },
+    };
+
+    let launchCallCount = 0;
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn().mockImplementation(() => {
+        launchCallCount++;
+        return Promise.resolve(launchCallCount === 1 ? handle1 : handle2);
+      }),
+    };
+
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+    };
+
+    await runOrchestrator("parallel task", deps);
+
+    // Both agents should have been launched
+    expect(adapter.launch).toHaveBeenCalledTimes(2);
+
+    // The observation should show two distinct active agent IDs
+    expect(observedActiveAgents).toHaveLength(2);
+    const ids = observedActiveAgents.map((a) => a.agentId);
+    expect(ids[0]).toBe("a1");
+    // Second agent gets a nonce suffix; check it starts with "a1-" and has extra chars
+    expect(ids[1]).toMatch(/^a1-[0-9a-f]{6}$/);
+  });
 });
