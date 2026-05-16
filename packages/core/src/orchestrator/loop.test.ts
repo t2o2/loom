@@ -989,4 +989,97 @@ describe("runOrchestrator", () => {
     // Second agent gets a nonce suffix; check it starts with "a1-" and has extra chars
     expect(ids[1]).toMatch(/^a1-[0-9a-f]{6}$/);
   });
+
+  it("passes no contextSnippets to observation when context store is empty", async () => {
+    const observations: OrchestratorObservation[] = [];
+
+    const reasoning: ReasoningEngine = {
+      async decide(obs) {
+        observations.push(obs);
+        return [{ tool: "finish", summary: "done" }];
+      },
+    };
+
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(), // empty store
+      harnessAdapters: new Map(),
+    };
+
+    await runOrchestrator("build a REST API", deps);
+
+    expect(observations[0]?.contextSnippets).toBeUndefined();
+  });
+
+  it("passes contextSnippets to observation when context store has entries", async () => {
+    const observations: OrchestratorObservation[] = [];
+
+    const reasoning: ReasoningEngine = {
+      async decide(obs) {
+        observations.push(obs);
+        return [{ tool: "finish", summary: "done" }];
+      },
+    };
+
+    const { store, entries: _entries } = (() => {
+      const entries: ContextEntry[] = [
+        {
+          id: "ctx-1",
+          sessionId: "s1",
+          kind: "plan",
+          content: "Previously built a REST API with Express",
+          createdAt: Date.now(),
+        },
+      ];
+      const store: ContextStore = {
+        async store(entry) { entries.push(entry); },
+        async query(_q) { return entries; },
+        async delete(id) {
+          const i = entries.findIndex((e) => e.id === id);
+          if (i >= 0) entries.splice(i, 1);
+        },
+      };
+      return { store, entries };
+    })();
+
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: store,
+      harnessAdapters: new Map(),
+    };
+
+    await runOrchestrator("build a REST API", deps);
+
+    expect(observations[0]?.contextSnippets).toBeDefined();
+    expect(observations[0]?.contextSnippets?.length).toBeGreaterThan(0);
+    expect(observations[0]?.contextSnippets?.[0]).toContain("Previously built a REST API");
+  });
+
+  it("query_context tool with empty store emits no output event", async () => {
+    let step = 0;
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        step++;
+        if (step === 1) return [{ tool: "query_context", text: "search terms", limit: 5 }];
+        return [{ tool: "finish", summary: "done" }];
+      },
+    };
+
+    const emittedEvents: SessionEvent[] = [];
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(), // empty store
+      harnessAdapters: new Map(),
+    };
+
+    await runOrchestrator("task", deps, { onEvent: (e) => emittedEvents.push(e) });
+
+    const contextResultEvent = emittedEvents.find(
+      (e) => e.type === "text_output" && "content" in e && (e as any).content.includes("Context results"),
+    );
+    expect(contextResultEvent).toBeUndefined();
+  });
 });

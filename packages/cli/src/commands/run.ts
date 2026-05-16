@@ -5,7 +5,7 @@ import { bootstrapProjectContext } from "../bootstrap-context.js";
 import { LoomWsServer } from "../ws-server.js";
 import type { TuiHandle } from "../tui/index.js";
 import { createRequire } from "module";
-import { dirname, join } from "path";
+import { dirname, join, resolve } from "path";
 import { spawn } from "child_process";
 
 const WS_PORT = 4400;
@@ -73,7 +73,7 @@ export async function cmdRun(task: string, opts: RunOpts = {}): Promise<void> {
   }
 
   const workingDir = process.cwd();
-  const { orchestratorDeps, config } = await makeLoomDeps(workingDir);
+  const { orchestratorDeps, config, dataDir } = await makeLoomDeps(workingDir);
 
   if (!useTui) {
     printBanner("run", task);
@@ -109,7 +109,12 @@ export async function cmdRun(task: string, opts: RunOpts = {}): Promise<void> {
     }
   }
 
-  await bootstrapProjectContext(orchestratorDeps.contextStore, workingDir, config.seedFiles);
+  await bootstrapProjectContext(
+    orchestratorDeps.contextStore,
+    workingDir,
+    config.seedFiles,
+    resolve(dataDir, ".bootstrap-complete"),
+  );
 
   const result = await runOrchestrator(task, orchestratorDeps, {
     workingDir,

@@ -1,19 +1,45 @@
-import { readFileSync, existsSync } from "fs";
+import { readFileSync, existsSync, writeFileSync } from "fs";
 import { join } from "path";
 import { randomUUID } from "crypto";
 import type { ContextStore } from "@loom/core";
 
-const BOOTSTRAP_MARKER = "LOOM_BOOTSTRAP_COMPLETE";
-
-const DEFAULT_SEED_FILES: string[] = ["README.md", "package.json", "loom.config.json"];
+const DEFAULT_SEED_FILES: string[] = [];
 
 export async function bootstrapProjectContext(
   contextStore: ContextStore,
   workingDir: string,
   seedFiles?: string[],
+  markerPath?: string,
 ): Promise<void> {
-  const existing = await contextStore.query({ text: BOOTSTRAP_MARKER, limit: 1 });
-  if (existing.some((e) => e.content.startsWith(BOOTSTRAP_MARKER))) return;
+  if (markerPath !== undefined) {
+    if (existsSync(markerPath)) return;
+
+    const filesToSeed = seedFiles ?? DEFAULT_SEED_FILES;
+    for (const relPath of filesToSeed) {
+      const fullPath = join(workingDir, relPath);
+      if (!existsSync(fullPath)) continue;
+      try {
+        const content = readFileSync(fullPath, "utf8").trim();
+        if (!content) continue;
+        await contextStore.store({
+          id: randomUUID(),
+          sessionId: "bootstrap",
+          kind: "note",
+          content: `[${relPath}]\n${content}`,
+          createdAt: Date.now(),
+        });
+      } catch {
+        // Best-effort; skip unreadable files
+      }
+    }
+    writeFileSync(markerPath, `bootstrap dir=${workingDir}\n`);
+    return;
+  }
+
+  // Fallback path: no markerPath — use contextStore as sentinel (for callers without a dataDir)
+  const MARKER = "LOOM_BOOTSTRAP_COMPLETE";
+  const existing = await contextStore.query({ text: MARKER, limit: 1 });
+  if (existing.some((e) => e.content.startsWith(MARKER))) return;
 
   const filesToSeed = seedFiles ?? DEFAULT_SEED_FILES;
   const seeded: string[] = [];
@@ -21,11 +47,9 @@ export async function bootstrapProjectContext(
   for (const relPath of filesToSeed) {
     const fullPath = join(workingDir, relPath);
     if (!existsSync(fullPath)) continue;
-
     try {
       const content = readFileSync(fullPath, "utf8").trim();
       if (!content) continue;
-
       await contextStore.store({
         id: randomUUID(),
         sessionId: "bootstrap",
@@ -39,12 +63,11 @@ export async function bootstrapProjectContext(
     }
   }
 
-  // Store marker so we don't re-seed on the next invocation
   await contextStore.store({
     id: randomUUID(),
     sessionId: "bootstrap",
     kind: "note",
-    content: `${BOOTSTRAP_MARKER} seeded=${seeded.join(",")} dir=${workingDir}`,
+    content: `${MARKER} seeded=${seeded.join(",")} dir=${workingDir}`,
     createdAt: Date.now(),
   });
 }
