@@ -14,37 +14,111 @@ function ts(): string {
   return `${DIM}${new Date().toLocaleTimeString()}${RESET}`;
 }
 
+function short(agentId: string): string {
+  return agentId.slice(0, 6);
+}
+
+// Track whether each agent's output stream is at the start of a new line,
+// so we can insert a "[agentId] " prefix at the right position.
+const agentLineState = new Map<string, boolean>();
+
+function summarizeToolInput(toolName: string, input: Record<string, unknown>): string {
+  switch (toolName) {
+    case "Bash": return String(input.command ?? "").slice(0, 100);
+    case "Read": return String(input.file_path ?? "").slice(0, 100);
+    case "Write": return String(input.file_path ?? "").slice(0, 100);
+    case "Edit": return String(input.file_path ?? "").slice(0, 100);
+    case "Grep": return `${input.pattern} ${input.path ? `in ${input.path}` : ""}`.trim().slice(0, 100);
+    case "Glob": return String(input.pattern ?? "").slice(0, 100);
+    default: return JSON.stringify(input).slice(0, 100);
+  }
+}
+
 export function printEvent(event: SessionEvent): void {
   switch (event.type) {
     case "agent_started":
-      console.log(`\n${ts()} ${BLUE}${BOLD}▶ agent started${RESET} ${DIM}[${event.agentId.slice(0, 8)}] ${event.harnessType}/${event.modelId}${RESET}`);
+      console.log(`\n${ts()} ${BLUE}${BOLD}▶ agent started${RESET}  ${DIM}[${event.agentId.slice(0, 8)}] ${event.harnessType}/${event.modelId}${RESET}`);
       break;
 
-    case "text_output":
-      process.stdout.write(event.content);
+    case "text_output": {
+      if (!event.content) break;
+      // System messages print without a prefix
+      if (event.agentId === "system") {
+        process.stdout.write(`${DIM}${event.content}${RESET}`);
+        break;
+      }
+      const prefix = `${DIM}[${short(event.agentId)}] ${RESET}`;
+      let atStart = agentLineState.get(event.agentId) ?? true;
+      let out = "";
+      for (const ch of event.content) {
+        if (atStart && ch !== "\n") {
+          out += prefix;
+          atStart = false;
+        }
+        out += ch;
+        if (ch === "\n") atStart = true;
+      }
+      agentLineState.set(event.agentId, atStart);
+      process.stdout.write(out);
       break;
+    }
 
-    case "tool_call":
-      console.log(`\n${ts()} ${MAGENTA}⚙ ${event.toolName}${RESET} ${DIM}${JSON.stringify(event.toolInput).slice(0, 120)}${RESET}`);
+    case "tool_call": {
+      const summary = summarizeToolInput(event.toolName, event.toolInput);
+      console.log(`\n${ts()} ${DIM}[${short(event.agentId)}]${RESET} ${MAGENTA}⚙ ${event.toolName}${RESET}  ${DIM}${summary}${RESET}`);
+      // Mark agent as now at line start after our newline prefix
+      agentLineState.set(event.agentId, true);
       break;
+    }
 
     case "tool_result":
       if (event.isError) {
-        console.log(`${ts()} ${RED}✗ ${event.toolName}${RESET} ${DIM}${event.output.slice(0, 120)}${RESET}`);
+        console.log(`${ts()} ${DIM}[${short(event.agentId)}]${RESET} ${RED}✗ ${event.toolName}${RESET}  ${DIM}${event.output.slice(0, 200)}${RESET}`);
+        agentLineState.set(event.agentId, true);
       }
       break;
 
     case "error":
-      console.log(`\n${ts()} ${RED}${BOLD}✗ error${RESET} ${event.message}`);
+      console.log(`\n${ts()} ${event.agentId ? `${DIM}[${short(event.agentId)}]${RESET} ` : ""}${RED}${BOLD}✗ error${RESET}  ${event.message}`);
       break;
 
     case "agent_completed":
-      console.log(`\n${ts()} ${event.exitCode === 0 ? GREEN : RED}${BOLD}■ agent done${RESET} ${DIM}exit=${event.exitCode}${RESET}`);
+      console.log(`\n${ts()} ${DIM}[${short(event.agentId)}]${RESET} ${event.exitCode === 0 ? GREEN : RED}${BOLD}■ agent done${RESET}  ${DIM}exit=${event.exitCode}${RESET}`);
+      agentLineState.delete(event.agentId);
       break;
 
-    case "user_message":
-      console.log(`\n${ts()} ${CYAN}${BOLD}you${RESET} ${event.content}`);
+    case "agent_result": {
+      const icon = event.exitCode === 0 ? `${GREEN}✓${RESET}` : `${RED}✗${RESET}`;
+      console.log(`\n${ts()} ${DIM}[${event.agentId.slice(0, 8)}]${RESET} ${icon} ${BOLD}agent result${RESET}  ${DIM}${event.summary.slice(0, 200)}${RESET}`);
       break;
+    }
+
+    case "user_message":
+      console.log(`\n${ts()} ${CYAN}${BOLD}you${RESET}  ${event.content}`);
+      break;
+
+    case "orchestrator_status": {
+      switch (event.status) {
+        case "thinking":
+          console.log(`\n${ts()} ${DIM}◈ ${event.message}${RESET}`);
+          break;
+        case "waiting":
+          console.log(`${ts()} ${YELLOW}⏳ waiting${RESET}  ${DIM}${event.agentId ?? ""}${RESET}`);
+          break;
+        case "merging":
+          console.log(`${ts()} ${BLUE}⎇  merging${RESET}  ${DIM}${event.agentId ?? ""}${RESET}`);
+          break;
+        case "killed":
+          console.log(`${ts()} ${YELLOW}✕ killed${RESET}  ${DIM}${event.agentId ? `[${short(event.agentId)}] ` : ""}${event.message}${RESET}`);
+          break;
+        case "finish":
+          console.log(`${ts()} ${GREEN}◆ finish${RESET}  ${DIM}${event.message}${RESET}`);
+          break;
+        default:
+          console.log(`${ts()} ${DIM}→ ${event.message}${RESET}`);
+      }
+      break;
+    }
   }
 }
 

@@ -64,6 +64,13 @@ export async function runOrchestrator(
     while (iterationCount < maxIterations) {
       iterationCount++;
 
+      onEvent?.({
+        type: "orchestrator_status",
+        status: "thinking",
+        message: `iteration ${iterationCount}/${maxIterations}`,
+        timestamp: Date.now(),
+      });
+
       const recentEvents = (await sessionStore.getEvents(sessionId)).slice(-20);
       const observation: OrchestratorObservation = {
         sessionId,
@@ -307,6 +314,13 @@ async function executeBuiltinTool(
         await isolation.remove();
         agentWorktrees.delete(decision.agentId);
       }
+      onEvent?.({
+        type: "orchestrator_status",
+        status: "killed",
+        message: decision.reason ? `killed agent — ${decision.reason}` : "killed agent",
+        agentId: decision.agentId,
+        timestamp: Date.now(),
+      });
       break;
     }
 
@@ -316,6 +330,13 @@ async function executeBuiltinTool(
         await emit({ type: "error", agentId: decision.agentId, message: `wait_for_agent: agent not found`, timestamp: Date.now() }, ctx);
         break;
       }
+      onEvent?.({
+        type: "orchestrator_status",
+        status: "waiting",
+        message: `waiting for ${decision.agentId}`,
+        agentId: decision.agentId,
+        timestamp: Date.now(),
+      });
       try {
         await handle.waitForIdle(decision.timeoutMs);
         if (handle.status === "waiting") {
@@ -345,6 +366,13 @@ async function executeBuiltinTool(
         await emit({ type: "error", agentId: decision.agentId, message: `merge_agent_work: no SourceControl configured`, timestamp: Date.now() }, ctx);
         break;
       }
+      onEvent?.({
+        type: "orchestrator_status",
+        status: "merging",
+        message: `merging ${decision.agentId} work`,
+        agentId: decision.agentId,
+        timestamp: Date.now(),
+      });
       const { merged, output } = await sourceControl.mergeIsolation(workingDir, isolation, decision.commitMessage);
       if (merged) {
         await emit({ type: "text_output", agentId: decision.agentId, content: `Merged agent ${decision.agentId} work: ${output}`, timestamp: Date.now() }, ctx);
@@ -418,6 +446,12 @@ async function executeBuiltinTool(
     }
 
     case "finish":
+      onEvent?.({
+        type: "orchestrator_status",
+        status: "finish",
+        message: decision.summary,
+        timestamp: Date.now(),
+      });
       break;
   }
 }

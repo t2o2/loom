@@ -73,6 +73,13 @@ export const SessionEventSchema = z.discriminatedUnion("type", [
     summary: z.string(),
     timestamp: z.number(),
   }),
+  z.object({
+    type: z.literal("orchestrator_status"),
+    status: z.string(),
+    message: z.string(),
+    agentId: z.string().optional(),
+    timestamp: z.number(),
+  }),
 ]);
 
 export type SessionEvent = z.infer<typeof SessionEventSchema>;
