@@ -24,6 +24,8 @@ export interface ReasoningJsonConfig {
   testCommand?: string;
   /** Max orchestrator iterations. */
   maxIterations?: number;
+  /** Timeout for a single CLI invocation in ms. Default 180_000 (3 min). */
+  timeoutMs?: number;
 }
 
 export interface ModelCategoryConfig {

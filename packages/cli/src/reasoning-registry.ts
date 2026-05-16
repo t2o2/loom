@@ -56,6 +56,7 @@ registerReasoningEngine("claude-cli", (roles, cfg) => {
       ...(cfg.defaultHarnessType != null ? { defaultHarnessType: cfg.defaultHarnessType } : {}),
       ...(cfg.testCommand != null ? { testCommand: cfg.testCommand } : {}),
       ...(cfg.maxIterations != null ? { maxIterations: cfg.maxIterations } : {}),
+      ...(cfg.timeoutMs != null ? { timeoutMs: cfg.timeoutMs } : {}),
     },
   );
 });

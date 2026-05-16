@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useOrchestrator } from "./useOrchestrator";
 import type { AgentSnapshot, SessionEvent } from "./types";
 
@@ -29,6 +29,10 @@ function agentPalette(agentId: string) {
   return AGENT_PALETTES[Math.abs(hash) % AGENT_PALETTES.length];
 }
 
+function shortId(id: string, len = 8): string {
+  return id.length > len ? id.slice(0, len) + "…" : id;
+}
+
 function AgentCard({ agent, isSelected, onSelect, onSendMessage, onKill }: {
   agent: AgentSnapshot;
   isSelected: boolean;
@@ -50,7 +54,7 @@ function AgentCard({ agent, isSelected, onSelect, onSendMessage, onKill }: {
       <div className="flex items-center gap-2">
         <span className={`inline-block h-2.5 w-2.5 rounded-full ${dot}`} />
         <span className={`rounded px-1.5 py-0.5 font-mono text-xs font-semibold ${palette.bg} ${palette.text}`}>
-          {agent.agentId.slice(0, 10)}
+          {shortId(agent.agentId)}
         </span>
         <span className="ml-auto text-xs text-gray-400">{agent.status}</span>
       </div>
@@ -97,7 +101,7 @@ function AgentDetailPanel({ agent, eventCount, onClose }: {
         <div className="flex items-center gap-2">
           <span className={`inline-block h-2.5 w-2.5 rounded-full ${dot}`} />
           <span className={`rounded px-1.5 py-0.5 font-mono text-xs font-semibold ${palette.bg} ${palette.text}`}>
-            {agent.agentId.slice(0, 10)}
+            {shortId(agent.agentId)}
           </span>
           <h3 className="text-sm font-semibold text-white">Agent Details</h3>
         </div>
@@ -176,7 +180,7 @@ function OrchestratorDetailPanel({ task, iterationCount, agents, onClose }: {
                 <div key={a.agentId} className="flex items-center gap-2">
                   <span className={`inline-block h-2 w-2 rounded-full shrink-0 ${dot}`} />
                   <span className={`rounded px-1.5 py-0.5 font-mono shrink-0 ${p.bg} ${p.text}`}>
-                    {a.agentId.slice(0, 10)}
+                    {shortId(a.agentId)}
                   </span>
                   <span className="text-gray-400 truncate">{a.task}</span>
                 </div>
@@ -199,14 +203,16 @@ function EventRow({ event, onSelectAgent }: {
 }) {
   const time = new Date(event.timestamp).toLocaleTimeString();
   const label = event["type"] as string;
-  const agentId = event["agentId"] as string | undefined;
+  const agentId = event["agentId"] != null ? String(event["agentId"]) : null;
 
   let detail = "";
   if (label === "text_output") detail = String(event["content"] ?? "").slice(0, 120);
   else if (label === "tool_call") detail = String(event["toolName"] ?? "");
   else if (label === "error") detail = String(event["message"] ?? "");
-  else if (label === "agent_started") detail = `${String(event["agentId"] ?? "")} — ${String(event["harnessType"] ?? "")}/${String(event["modelId"] ?? "")}`;
+  else if (label === "agent_started") detail = `${String(event["harnessType"] ?? "")}/${String(event["modelId"] ?? "")}`;
   else if (label === "orchestrator_status") detail = String(event["message"] ?? "");
+  else if (label === "agent_completed") detail = `exit=${event["exitCode"] ?? "?"}`;
+  else if (label === "agent_result") detail = `exit=${event["exitCode"] ?? "?"}: ${String(event["summary"] ?? "").slice(0, 80)}`;
   else detail = JSON.stringify(event).slice(0, 80);
 
   const palette = agentId ? agentPalette(agentId) : null;
@@ -220,10 +226,14 @@ function EventRow({ event, onSelectAgent }: {
           onClick={() => onSelectAgent(agentId)}
           title={`Filter events for ${agentId}`}
         >
-          {agentId.slice(0, 8)}
+          {shortId(agentId)}
         </button>
+      ) : label === "user_message" ? (
+        <span className="shrink-0 rounded px-1.5 py-0 text-[10px] font-mono bg-gray-600 text-gray-200">user</span>
+      ) : label === "orchestrator_status" ? (
+        <span className="shrink-0 rounded px-1.5 py-0 text-[10px] font-mono bg-indigo-600 text-indigo-100">orch</span>
       ) : (
-        <span className="shrink-0 rounded px-1.5 py-0.5 bg-gray-700 text-gray-500 text-[10px]">system</span>
+        <span className="shrink-0 w-14" />
       )}
       <span className="shrink-0 w-28 text-gray-400 truncate">{label}</span>
       <span className="text-gray-300 truncate">{detail}</span>
@@ -258,9 +268,10 @@ export function App() {
     ? snapshot?.activeAgents.find((a) => a.agentId === selectedAgentId)
     : undefined;
 
-  const filteredEvents = selectedAgentId
-    ? events.filter((e) => (e["agentId"] as string | undefined) === selectedAgentId)
-    : events;
+  const filteredEvents = useMemo(() => {
+    if (!selectedAgentId) return events;
+    return events.filter((e) => String(e["agentId"]) === selectedAgentId);
+  }, [events, selectedAgentId]);
 
   return (
     <div className="min-h-screen bg-gray-900 text-white">
@@ -277,9 +288,7 @@ export function App() {
         {snapshot && (
           <button
             className={`ml-auto text-xs truncate max-w-md text-left transition-colors ${
-              showOrchestratorDetail
-                ? "text-white"
-                : "text-gray-400 hover:text-gray-200"
+              showOrchestratorDetail ? "text-white" : "text-gray-400 hover:text-gray-200"
             }`}
             onClick={toggleOrchestratorDetail}
             title="Click to view orchestrator details"
@@ -293,8 +302,19 @@ export function App() {
       </header>
 
       <div className="flex h-[calc(100vh-53px)]">
-        {/* Left: agent cards */}
+        {/* Left: task details + agent cards */}
         <aside className="w-80 shrink-0 border-r border-gray-700 overflow-y-auto p-4 space-y-3">
+          {/* Task details panel */}
+          {snapshot && (
+            <div className="rounded-lg border border-gray-700 bg-gray-800 p-4 space-y-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">Task</h2>
+              <p className="text-sm text-gray-200 whitespace-pre-wrap break-words">{snapshot.task}</p>
+              <div className="flex gap-2 text-xs text-gray-500 pt-1">
+                <span className="rounded bg-gray-700 px-1.5 py-0.5 font-mono">{shortId(snapshot.sessionId, 12)}</span>
+              </div>
+            </div>
+          )}
+
           <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
             Agents {snapshot ? `(${snapshot.activeAgents.length})` : ""}
           </h2>
@@ -314,7 +334,7 @@ export function App() {
           )}
         </aside>
 
-        {/* Right: detail panel + event feed */}
+        {/* Right: detail panels + event feed */}
         <div className="flex-1 flex flex-col overflow-hidden">
           {showOrchestratorDetail && snapshot && (
             <OrchestratorDetailPanel
@@ -333,11 +353,21 @@ export function App() {
           )}
 
           <main className="flex-1 overflow-y-auto p-4">
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-              {selectedAgentId
-                ? `Events — ${selectedAgentId.slice(0, 10)} (${filteredEvents.length})`
-                : `Event Feed (${events.length})`}
-            </h2>
+            <div className="flex items-center gap-2 mb-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+                {selectedAgentId
+                  ? `Events — ${shortId(selectedAgentId)} (${filteredEvents.length})`
+                  : `Event Feed (${events.length})`}
+              </h2>
+              {selectedAgentId && (
+                <button
+                  className="text-[10px] rounded bg-gray-700 px-2 py-0.5 text-gray-300 hover:bg-gray-600"
+                  onClick={() => setSelectedAgentId(null)}
+                >
+                  ✕ clear filter
+                </button>
+              )}
+            </div>
             <div className="font-mono space-y-0">
               {filteredEvents.length === 0 ? (
                 <p className="text-xs text-gray-600">
