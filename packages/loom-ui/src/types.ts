@@ -26,4 +26,5 @@ export type WsMessage =
 
 export type ClientCommand =
   | { type: "send_message"; agentId: string; content: string }
-  | { type: "kill_agent"; agentId: string };
+  | { type: "kill_agent"; agentId: string }
+  | { type: "user_message"; sessionId: string; content: string };
