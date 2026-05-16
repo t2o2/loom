@@ -3,6 +3,7 @@ import { makeLoomDeps } from "../deps.js";
 import { printBanner, printEvent, printFinished } from "../printer.js";
 import { bootstrapProjectContext } from "../bootstrap-context.js";
 import { LoomWsServer } from "../ws-server.js";
+import type { TuiHandle } from "../tui/index.js";
 import { createRequire } from "module";
 import { dirname, join } from "path";
 import { spawn } from "child_process";
@@ -24,27 +25,42 @@ function resolveUiDist(): string {
 
 export interface RunOpts {
   ui?: boolean;
+  tui?: boolean;
 }
 
 export async function cmdRun(task: string, opts: RunOpts = {}): Promise<void> {
   const workingDir = process.cwd();
   const { orchestratorDeps, config } = await makeLoomDeps(workingDir);
 
-  printBanner("run", task);
+  const useTui = opts.tui === true;
+
+  if (!useTui) {
+    printBanner("run", task);
+  }
 
   let wsServer: LoomWsServer | undefined;
-  if (opts.ui) {
+  let tui: TuiHandle | undefined;
+
+  if (opts.ui || useTui) {
     const distDir = resolveUiDist();
     wsServer = new LoomWsServer(WS_PORT, distDir);
     try {
       await wsServer.start();
-      const url = `http://localhost:${WS_PORT}`;
-      console.log(`\nUI running at ${url}\n`);
-      openBrowser(url);
+      if (opts.ui) {
+        const url = `http://localhost:${WS_PORT}`;
+        console.log(`\nUI running at ${url}\n`);
+        openBrowser(url);
+      }
+      if (useTui) {
+        const { launchTui } = await import("../tui/index.js");
+        tui = launchTui(`ws://127.0.0.1:${WS_PORT}`);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes("EADDRINUSE")) {
-        console.warn(`Warning: port ${WS_PORT} already in use — skipping UI server`);
+        if (!useTui) {
+          console.warn(`Warning: port ${WS_PORT} already in use — skipping UI server`);
+        }
         wsServer = undefined;
       } else {
         throw err;
@@ -58,7 +74,7 @@ export async function cmdRun(task: string, opts: RunOpts = {}): Promise<void> {
     workingDir,
     maxIterations: config.maxIterations ?? DEFAULT_MAX_ITERATIONS,
     onEvent: (event) => {
-      printEvent(event);
+      if (!useTui) printEvent(event);
       wsServer?.broadcastEvent(event);
     },
     onSnapshot: (snapshot) => {
@@ -67,6 +83,7 @@ export async function cmdRun(task: string, opts: RunOpts = {}): Promise<void> {
     ...(wsServer ? { commandBus: wsServer } : {}),
   });
 
+  tui?.cleanup();
   wsServer?.close();
-  printFinished(result);
+  if (!useTui) printFinished(result);
 }

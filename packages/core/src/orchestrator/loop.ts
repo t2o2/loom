@@ -69,6 +69,10 @@ export async function runOrchestrator(
     while (iterationCount < maxIterations) {
       iterationCount++;
 
+      while (opts.commandBus?.isPaused?.()) {
+        await new Promise<void>((res) => setTimeout(res, 200));
+      }
+
       onEvent?.({
         type: "orchestrator_status",
         status: "thinking",

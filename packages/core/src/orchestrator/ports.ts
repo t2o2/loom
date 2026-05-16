@@ -28,6 +28,7 @@ export interface OrchestratorSnapshot {
 
 export interface OrchestratorCommandBus {
   drainCommands(): OrchestratorTool[];
+  isPaused?(): boolean;
 }
 
 // Open return type — built-in tools satisfy it; custom tools pass through as-is
