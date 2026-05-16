@@ -5,6 +5,7 @@ import { cmdList } from "./commands/list.js";
 import { cmdResume } from "./commands/resume.js";
 import { cmdChat } from "./commands/chat.js";
 import { cmdProviders } from "./commands/providers.js";
+import { cmdSend } from "./commands/send.js";
 import { parseArgs } from "./parseArgs.js";
 
 const HELP = `
@@ -15,6 +16,7 @@ Usage:
   loom chat <task>         Start an interactive chat session with an agent
   loom list                List past sessions
   loom resume <id>         Resume a past session (short ID prefix works)
+  loom send <id> <msg>     Inject a user message into a running session
   loom providers           List available coding agents and their models
   loom help                Show this help
 
@@ -30,6 +32,7 @@ Examples:
   loom chat "help me debug this TypeScript project"
   loom list
   loom resume abc12345
+  loom send abc12345 "Focus on error handling next"
 `;
 
 async function main(): Promise<void> {
@@ -63,6 +66,17 @@ async function main(): Promise<void> {
       process.exit(1);
     }
     await cmdResume(id);
+    return;
+  }
+
+  if (cmd === "send") {
+    const id = args[1];
+    const message = args.slice(2).join(" ");
+    if (!id || !message) {
+      console.error('Usage: loom send <session-id> <message>');
+      process.exit(1);
+    }
+    await cmdSend(id, message);
     return;
   }
 

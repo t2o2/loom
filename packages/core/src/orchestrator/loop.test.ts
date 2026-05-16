@@ -1057,6 +1057,54 @@ describe("runOrchestrator", () => {
     expect(observations[0]?.contextSnippets?.[0]).toContain("Previously built a REST API");
   });
 
+  it("user messages from commandBus appear in recentEvents passed to reasoning", async () => {
+    const observations: OrchestratorObservation[] = [];
+    const sessionId = "test-session-for-user-msg";
+
+    const reasoning: ReasoningEngine = {
+      async decide(obs) {
+        observations.push(obs);
+        // Finish on the first decide call so we keep it simple
+        return [{ tool: "finish", summary: "done" }];
+      },
+    };
+
+    // Command bus returns one user message on the first drain, then empty.
+    // Using generateId ensures createSession is called (which initialises the
+    // fake store's events map) and the matching sessionId is known upfront.
+    let drained = false;
+    const commandBus = {
+      drainCommands: () => [],
+      drainUserMessages: () => {
+        if (!drained) {
+          drained = true;
+          return [{ sessionId, content: "Please focus on error handling" }];
+        }
+        return [];
+      },
+    };
+
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map(),
+      // generateId returns the known sessionId so createSession is called with
+      // it — this initialises the fake store's events map before appendEvent.
+      generateId: () => sessionId,
+    };
+
+    await runOrchestrator("build a thing", deps, { commandBus });
+
+    // drainUserMessages runs BEFORE recentEvents is read, so the user_message
+    // must appear in the first observation's recentEvents.
+    const firstObs = observations[0];
+    expect(firstObs).toBeDefined();
+    const userMsg = firstObs?.recentEvents.find((e) => e.type === "user_message");
+    expect(userMsg).toBeDefined();
+    expect(userMsg?.type === "user_message" && userMsg.content).toBe("Please focus on error handling");
+  });
+
   it("query_context tool with empty store emits no output event", async () => {
     let step = 0;
     const reasoning: ReasoningEngine = {
