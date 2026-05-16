@@ -85,8 +85,8 @@ export async function runOrchestrator(
         iterationCount,
       };
 
-      const decision = await reasoning.decide(observation);
-      await executeDecision(decision, {
+      const decisions = await reasoning.decide(observation);
+      const ctx = {
         orchestratorSessionId: sessionId,
         workingDir,
         sessionStore,
@@ -104,11 +104,13 @@ export async function runOrchestrator(
         sourceControl,
         generateId,
         customToolHandlers: deps.customToolHandlers,
-      });
+      };
+      await executeBatch(decisions, ctx);
 
-      if (decision.tool === "finish") {
+      const finishDecision = decisions.find((d) => d.tool === "finish");
+      if (finishDecision) {
         finishedNormally = true;
-        return typeof decision["summary"] === "string" ? decision["summary"] : "";
+        return typeof finishDecision["summary"] === "string" ? finishDecision["summary"] : "";
       }
     }
 
@@ -177,6 +179,17 @@ async function emit(
 ): Promise<void> {
   await ctx.sessionStore.appendEvent(ctx.orchestratorSessionId, event);
   ctx.onEvent?.(event);
+}
+
+const PARALLEL_TOOLS = new Set(["launch_agent", "send_message", "store_context", "query_context"]);
+
+async function executeBatch(tools: AnyTool[], ctx: ExecutionContext): Promise<void> {
+  const parallel = tools.filter((t) => PARALLEL_TOOLS.has(t.tool));
+  const sequential = tools.filter((t) => !PARALLEL_TOOLS.has(t.tool));
+  await Promise.all(parallel.map((t) => executeDecision(t, ctx)));
+  for (const t of sequential) {
+    await executeDecision(t, ctx);
+  }
 }
 
 async function executeDecision(

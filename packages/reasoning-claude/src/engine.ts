@@ -97,7 +97,7 @@ export class ClaudeReasoningEngine implements ReasoningEngine {
     this.systemPrompt = SYSTEM_PROMPT_BASE + buildRolesSection(roles);
   }
 
-  async decide(obs: OrchestratorObservation): Promise<AnyTool> {
+  async decide(obs: OrchestratorObservation): Promise<AnyTool[]> {
     const userContent = buildObservationMessage(obs);
     this.history.push({ role: "user", content: userContent });
 
@@ -129,7 +129,7 @@ export class ClaudeReasoningEngine implements ReasoningEngine {
         throw new Error(`Invalid tool after self-correction: ${correctedParsed.error.message}`);
       }
       this.history.push({ role: "assistant", content: JSON.stringify({ tool: correctedUse.name, input: correctedUse.input }) });
-      return correctedParsed.data;
+      return [correctedParsed.data];
     }
 
     this.history.push({
@@ -137,7 +137,7 @@ export class ClaudeReasoningEngine implements ReasoningEngine {
       content: JSON.stringify({ tool: toolUse.name, input: toolUse.input }),
     });
 
-    return parsed.data;
+    return [parsed.data];
   }
 
   private async callWithRetry(messages: Array<{ role: "user" | "assistant"; content: string }>): Promise<Anthropic.Message> {
