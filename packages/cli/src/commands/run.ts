@@ -28,11 +28,52 @@ export interface RunOpts {
   tui?: boolean;
 }
 
+async function startUiServer(opts: RunOpts): Promise<void> {
+  const distDir = resolveUiDist();
+  const useTui = opts.tui === true;
+  const wsServer = new LoomWsServer(WS_PORT, distDir);
+
+  try {
+    await wsServer.start();
+    const url = `http://localhost:${WS_PORT}`;
+    console.log(`\nUI running at ${url}\n`);
+    if (opts.ui) openBrowser(url);
+    if (useTui) {
+      const { launchTui } = await import("../tui/index.js");
+      launchTui(`ws://127.0.0.1:${WS_PORT}`);
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("EADDRINUSE")) {
+      console.warn(`Warning: port ${WS_PORT} already in use — skipping UI server`);
+      return;
+    }
+    throw err;
+  }
+
+  await new Promise<void>((resolve) => {
+    process.once("SIGINT", () => {
+      wsServer.close();
+      resolve();
+    });
+  });
+}
+
 export async function cmdRun(task: string, opts: RunOpts = {}): Promise<void> {
+  const useTui = opts.tui === true;
+
+  // UI-only mode: no task provided — start the server and wait for Ctrl+C
+  if (!task) {
+    if (!opts.ui && !useTui) {
+      console.error("No task provided. Usage: loom <task> [--ui|-u|--tui]");
+      process.exit(1);
+    }
+    await startUiServer(opts);
+    return;
+  }
+
   const workingDir = process.cwd();
   const { orchestratorDeps, config } = await makeLoomDeps(workingDir);
-
-  const useTui = opts.tui === true;
 
   if (!useTui) {
     printBanner("run", task);
