@@ -28,6 +28,7 @@ export interface OrchestratorSnapshot {
 
 export interface OrchestratorCommandBus {
   drainCommands(): OrchestratorTool[];
+  drainUserMessages?(): Array<{ sessionId: string; content: string }>;
   isPaused?(): boolean;
 }
 

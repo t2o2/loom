@@ -19,6 +19,7 @@ export class LoomWsServer {
   private server: ReturnType<typeof createServer>;
   private wss: WebSocketServer;
   private queue: OrchestratorTool[] = [];
+  private userMessageQueue: Array<{ sessionId: string; content: string }> = [];
   private paused = false;
 
   constructor(
@@ -46,6 +47,12 @@ export class LoomWsServer {
     const cmds = this.queue;
     this.queue = [];
     return cmds;
+  }
+
+  drainUserMessages(): Array<{ sessionId: string; content: string }> {
+    const msgs = this.userMessageQueue;
+    this.userMessageQueue = [];
+    return msgs;
   }
 
   isPaused(): boolean {
@@ -81,6 +88,8 @@ export class LoomWsServer {
           this.paused = true;
         } else if (msg["type"] === "resume") {
           this.paused = false;
+        } else if (msg["type"] === "user_message" && typeof msg["sessionId"] === "string" && typeof msg["content"] === "string") {
+          this.userMessageQueue.push({ sessionId: msg["sessionId"], content: msg["content"] });
         }
       } catch {
         // ignore malformed
