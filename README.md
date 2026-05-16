@@ -74,8 +74,11 @@ loom resume abc12345
 |---|---|---|
 | `reasoning` | `object \| ReasoningEngine \| function` | **Required.** The reasoning engine that drives the orchestrator. |
 | `reasoning.engine` | `string` | Engine name (JSON config only). Use `"claude-cli"`. |
+| `reasoning.cliPath` | `string` | Path to the CLI binary for the chosen engine (e.g. `"/usr/local/bin/claude"`). Defaults to `"claude"`. |
 | `models.advisor` | `string` | Model used by the orchestrator for smart advice/planning decisions. |
 | `models.implementer` | `string` | Default model used by launched heavy-lifting implementation agents. |
+| `reasoning.advisorModelId` | `string` | Alias for `models.advisor` within the `reasoning` object. Prefer `models.advisor`. |
+| `reasoning.defaultAgentModelId` | `string` | Alias for `models.implementer` within the `reasoning` object. Prefer `models.implementer`. |
 | `reasoning.defaultModelId` | `string` | Deprecated alias for `models.advisor` (also used as an implementation fallback for old configs). |
 | `reasoning.defaultHarnessType` | `string` | Default harness type for launched agents. |
 | `reasoning.testCommand` | `string` | Test command passed to the reasoning engine's system prompt. |
@@ -83,8 +86,8 @@ loom resume abc12345
 | `defaultModelId` | `string` | Deprecated alias for `models.implementer`; fallback model ID for agents that don't specify one. |
 | `allowedModelIds` | `string[]` | If set, only these model IDs may be used. Unlisted models are rejected. |
 | `allowedHarnessTypes` | `string[]` | If set, only these harness types may be used. Unlisted types are rejected. |
-| `dataDir` | `string` | Directory for persisted data. Defaults to `~/.loom`. |
-| `seedFiles` | `string[]` | Files to seed into context on first run. Defaults to `["README.md"]`. |
+| `dataDir` | `string` | Directory for persisted data. Defaults to `~/.loom`. Also overridable via `LOOM_DATA_DIR` env var. |
+| `seedFiles` | `string[]` | Files to seed into context on first run. Defaults to `["README.md", "PLAN.md"]`. |
 | `testCommand` | `string` | Default test command for the `run_tests` tool. |
 | `maxIterations` | `number` | Max orchestrator loop iterations (default: 100). |
 | `roles` | `CreateRole[]` | Custom role presets. |
