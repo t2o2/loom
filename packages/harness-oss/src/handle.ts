@@ -98,12 +98,39 @@ export class GenericCliHandle implements AgentHandle {
     if (this.status === "idle" || this.status === "completed") {
       return Promise.resolve();
     }
+    const handle = this;
     return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        reject(new Error(`Agent ${this.agentId} idle timeout after ${timeoutMs}ms`));
-      }, timeoutMs);
-      this.idleResolvers.push(() => {
+      let timer: ReturnType<typeof setTimeout>;
+      let settled = false;
+
+      const resetTimer = (): void => {
         clearTimeout(timer);
+        timer = setTimeout(() => {
+          settled = true;
+          cleanup();
+          reject(new Error(`Agent ${handle.agentId} idle timeout after ${timeoutMs}ms`));
+        }, timeoutMs);
+      };
+
+      // Reset the timer on every event — active agents should not time out
+      const activityHandler = (): void => {
+        if (settled) return;
+        resetTimer();
+      };
+      handle.handlers.push(activityHandler);
+
+      const cleanup = (): void => {
+        clearTimeout(timer);
+        const idx = handle.handlers.indexOf(activityHandler);
+        if (idx !== -1) handle.handlers.splice(idx, 1);
+      };
+
+      resetTimer();
+
+      handle.idleResolvers.push(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
         resolve();
       });
     });
