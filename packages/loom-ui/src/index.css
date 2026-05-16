@@ -1,3 +1,39 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Markdown content rendered inside event rows */
+.markdown-body p { margin: 0 0 0.4em; }
+.markdown-body p:last-child { margin-bottom: 0; }
+.markdown-body ul, .markdown-body ol { margin: 0.25em 0 0.4em 1.25em; }
+.markdown-body li { margin-bottom: 0.1em; }
+.markdown-body code:not(pre code) {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+  background: #1e2433;
+  border-radius: 3px;
+  padding: 0.1em 0.3em;
+  color: #c9d1d9;
+}
+.markdown-body h1, .markdown-body h2, .markdown-body h3 {
+  font-weight: 600;
+  color: #e2e8f0;
+  margin: 0.4em 0 0.2em;
+}
+.markdown-body blockquote {
+  border-left: 3px solid #374151;
+  padding-left: 0.75em;
+  color: #9ca3af;
+  margin: 0.3em 0;
+}
+
+/* Syntax-highlighted code blocks */
+.markdown-body .hljs-pre {
+  margin: 0.4em 0;
+  border-radius: 4px;
+  overflow-x: auto;
+}
+.markdown-body .hljs-pre code.hljs {
+  font-size: 0.8em;
+  line-height: 1.45;
+}

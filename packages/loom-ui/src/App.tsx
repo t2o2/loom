@@ -1,6 +1,37 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { marked } from "marked";
+import hljs from "highlight.js";
+import DOMPurify from "dompurify";
+import "highlight.js/styles/github-dark.css";
 import { useOrchestrator } from "./useOrchestrator";
 import type { AgentSnapshot, SessionEvent } from "./types";
+
+// Configure marked to syntax-highlight code blocks
+marked.use({
+  renderer: {
+    code({ text, lang }: { text: string; lang?: string }) {
+      const language = lang && hljs.getLanguage(lang) ? lang : "plaintext";
+      const highlighted = hljs.highlight(text, { language }).value;
+      return `<pre class="hljs-pre"><code class="hljs language-${language}">${highlighted}</code></pre>`;
+    },
+  },
+});
+
+function renderMarkdown(content: string): string {
+  const raw = marked.parse(content, { async: false }) as string;
+  return DOMPurify.sanitize(raw);
+}
+
+const MARKDOWN_TYPES = new Set(["text_output", "agent_result", "agent_question", "user_message"]);
+
+function MarkdownContent({ html }: { html: string }) {
+  return (
+    <div
+      className="markdown-body text-xs text-gray-200 leading-relaxed"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
 
 const STATUS_COLOR: Record<string, string> = {
   starting: "bg-yellow-500",
@@ -273,6 +304,14 @@ function ExpandedDetail({ event }: { event: SessionEvent }) {
     content = JSON.stringify(event, null, 2);
   }
 
+  if (MARKDOWN_TYPES.has(label) && content) {
+    return (
+      <div className="mt-1 mb-0.5 ml-2 mr-1 rounded bg-gray-900 p-2 max-h-80 overflow-y-auto">
+        <MarkdownContent html={renderMarkdown(content)} />
+      </div>
+    );
+  }
+
   return (
     <pre className="mt-1 mb-0.5 ml-2 mr-1 rounded bg-gray-900 p-2 text-xs text-gray-300 whitespace-pre-wrap break-words max-h-80 overflow-y-auto">
       {content}
@@ -349,6 +388,21 @@ export function App() {
   const { snapshot, events, connected, send } = useOrchestrator();
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [showOrchestratorDetail, setShowOrchestratorDetail] = useState(false);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const mainRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to top when new events arrive (events are newest-first)
+  useEffect(() => {
+    if (autoScroll && mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [events.length, autoScroll]);
+
+  const handleScroll = useCallback(() => {
+    const el = mainRef.current;
+    if (!el) return;
+    setAutoScroll(el.scrollTop < 20);
+  }, []);
 
   function sendMessage(agentId: string, content: string) {
     send({ type: "send_message", agentId, content });
@@ -490,7 +544,7 @@ export function App() {
             />
           )}
 
-          <main className="flex-1 overflow-y-auto p-4">
+          <main ref={mainRef} className="flex-1 overflow-y-auto p-4" onScroll={handleScroll}>
             <div className="flex items-center gap-2 mb-2">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
                 {selectedAgentId
@@ -503,6 +557,17 @@ export function App() {
                   onClick={() => setSelectedAgentId(null)}
                 >
                   ✕ clear filter
+                </button>
+              )}
+              {!autoScroll && (
+                <button
+                  className="ml-auto text-[10px] rounded bg-indigo-700 px-2 py-0.5 text-indigo-200 hover:bg-indigo-600"
+                  onClick={() => {
+                    setAutoScroll(true);
+                    if (mainRef.current) mainRef.current.scrollTop = 0;
+                  }}
+                >
+                  ↑ Latest
                 </button>
               )}
             </div>
