@@ -80,6 +80,29 @@ Loom is a pnpm monorepo. Each package lives under `packages/`:
 - Follow existing ESLint rules (`pnpm lint`).
 - Prefer explicit types over `any`.
 
+### Config File Conventions
+
+Use JSON for config files wherever the tool supports it natively; JS/TS only when programmatic features are required.
+
+**Currently JSON (no JS allowed):**
+
+| File | Reason |
+|---|---|
+| `.eslintrc.json` | ESLint legacy format supports pure JSON |
+| `tsconfig.base.json`, `packages/*/tsconfig.json` | TypeScript config is always JSON |
+| `packages/loom-ui/postcss.config.json` | PostCSS supports JSON when plugins need no JS options |
+
+**Must stay JS/TS (cannot be JSON):**
+
+| File | Reason |
+|---|---|
+| `packages/loom-ui/vite.config.ts` | Requires `import` of plugins (`@vitejs/plugin-react`) — JSON has no imports |
+| `packages/loom-ui/tailwind.config.js` | Tailwind v3 has no JSON config format; `content` globs and `plugins` require a JS module |
+| `vitest.workspace.ts` | `defineWorkspace()` API is a JS/TS-only import from `vitest/config` |
+| `packages/*/vitest.config.ts` | `defineConfig()` is a JS/TS-only import from `vitest/config` |
+
+If you add a new config file, default to JSON. Only reach for JS/TS when the tool's API cannot be expressed without imports or function calls.
+
 ## Architecture Overview
 
 Loom orchestrates coding agents using four composable primitives:
