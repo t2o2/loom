@@ -1,5 +1,6 @@
 import type { ReasoningEngine, Role } from "@loom/core";
 import { ClaudeCliReasoningEngine } from "@loom/reasoning-claude";
+import { ZaiReasoningEngine } from "@loom/reasoning-zai";
 import type { ReasoningJsonConfig } from "./config.js";
 
 export type ReasoningFactory = (roles: Role[], config: ReasoningJsonConfig) => ReasoningEngine;
@@ -27,6 +28,21 @@ export function resolveReasoning(config: ReasoningJsonConfig, roles: Role[]): Re
 }
 
 // ── Built-in engines ──────────────────────────────────────────────────────────
+
+registerReasoningEngine("zai", (roles, cfg) => {
+  return new ZaiReasoningEngine(
+    undefined,
+    cfg.advisorModelId ?? "glm-4-flash",
+    30_000,
+    roles,
+    {
+      ...(cfg.defaultAgentModelId != null ? { defaultAgentModelId: cfg.defaultAgentModelId } : {}),
+      ...(cfg.defaultHarnessType != null ? { defaultHarnessType: cfg.defaultHarnessType } : {}),
+      ...(cfg.testCommand != null ? { testCommand: cfg.testCommand } : {}),
+      ...(cfg.maxIterations != null ? { maxIterations: cfg.maxIterations } : {}),
+    },
+  );
+});
 
 registerReasoningEngine("claude-cli", (roles, cfg) => {
   return new ClaudeCliReasoningEngine(
