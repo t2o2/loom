@@ -14,7 +14,7 @@ export interface OrchestratorObservation {
 export type AnyTool = { tool: string } & Record<string, unknown>;
 
 export interface ReasoningEngine {
-  decide(observation: OrchestratorObservation): Promise<AnyTool>;
+  decide(observation: OrchestratorObservation): Promise<AnyTool[]>;
 }
 
 export type CustomToolHandler = (

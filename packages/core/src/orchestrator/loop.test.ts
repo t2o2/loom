@@ -88,7 +88,7 @@ describe("runOrchestrator", () => {
     const reasoning: ReasoningEngine = {
       async decide(obs) {
         calls.push(obs);
-        return { tool: "finish", summary: "done" };
+        return [{ tool: "finish", summary: "done" }];
       },
     };
 
@@ -114,7 +114,7 @@ describe("runOrchestrator", () => {
       async decide() {
         step++;
         if (step === 1) {
-          return {
+          return [{
             tool: "launch_agent",
             agentId: "a1",
             task: "build it",
@@ -122,9 +122,9 @@ describe("runOrchestrator", () => {
             model: { modelId: "claude-opus-4-6" },
             session: { id: "agent-session-1" },
             context: { scope: "none" as const },
-          };
+          }];
         }
-        return { tool: "finish", summary: "launched" };
+        return [{ tool: "finish", summary: "launched" }];
       },
     };
 
@@ -155,7 +155,7 @@ describe("runOrchestrator", () => {
       async decide() {
         step++;
         if (step === 1) {
-          return {
+          return [{
             tool: "launch_agent",
             agentId: "a1",
             task: "build it",
@@ -163,9 +163,9 @@ describe("runOrchestrator", () => {
             model: { modelId: "claude-opus-4-6" },
             session: {},
             context: { scope: "none" as const },
-          };
+          }];
         }
-        return { tool: "finish", summary: "launched" };
+        return [{ tool: "finish", summary: "launched" }];
       },
     };
 
@@ -190,7 +190,7 @@ describe("runOrchestrator", () => {
   it("stops after max iterations", async () => {
     const reasoning: ReasoningEngine = {
       async decide() {
-        return { tool: "store_context", sessionId: "s", kind: "note", content: "x" };
+        return [{ tool: "store_context", sessionId: "s", kind: "note", content: "x" }];
       },
     };
 
@@ -228,7 +228,7 @@ describe("runOrchestrator", () => {
       async decide() {
         step++;
         if (step === 1) {
-          return {
+          return [{
             tool: "launch_agent",
             agentId: "a1",
             task: "do work",
@@ -236,12 +236,12 @@ describe("runOrchestrator", () => {
             model: { modelId: "claude-opus-4-6" },
             session: { id: "agent-session-2" },
             context: { scope: "none" as const },
-          };
+          }];
         }
         if (step === 2) {
-          return { tool: "wait_for_agent", agentId: "a1", timeoutMs: 5000 };
+          return [{ tool: "wait_for_agent", agentId: "a1", timeoutMs: 5000 }];
         }
-        return { tool: "finish", summary: "done" };
+        return [{ tool: "finish", summary: "done" }];
       },
     };
 
@@ -274,8 +274,8 @@ describe("runOrchestrator", () => {
     const reasoning: ReasoningEngine = {
       async decide() {
         step++;
-        if (step === 1) return { tool: "run_tests", command: "pnpm test", timeoutMs: 5000 };
-        return { tool: "finish", summary: "tests passed" };
+        if (step === 1) return [{ tool: "run_tests", command: "pnpm test", timeoutMs: 5000 }];
+        return [{ tool: "finish", summary: "tests passed" }];
       },
     };
 
@@ -304,8 +304,8 @@ describe("runOrchestrator", () => {
     const reasoning: ReasoningEngine = {
       async decide() {
         step++;
-        if (step === 1) return { tool: "run_tests", command: "pnpm test", timeoutMs: 5000 };
-        return { tool: "finish", summary: "done" };
+        if (step === 1) return [{ tool: "run_tests", command: "pnpm test", timeoutMs: 5000 }];
+        return [{ tool: "finish", summary: "done" }];
       },
     };
 
@@ -325,7 +325,7 @@ describe("runOrchestrator", () => {
   it("rejects launch_agent with a disallowed harness type", async () => {
     const reasoning: ReasoningEngine = {
       async decide() {
-        return {
+        return [{
           tool: "launch_agent",
           agentId: "a1",
           task: "do work",
@@ -333,7 +333,7 @@ describe("runOrchestrator", () => {
           model: { modelId: "gpt-4o" },
           session: { id: "s1" },
           context: { scope: "none" as const },
-        };
+        }];
       },
     };
 
@@ -365,7 +365,7 @@ describe("runOrchestrator", () => {
     const reasoning: ReasoningEngine = {
       async decide() {
         step++;
-        return {
+        return [{
           tool: "launch_agent",
           agentId: "a1",
           task: "do work",
@@ -373,7 +373,7 @@ describe("runOrchestrator", () => {
           model: { modelId: "gpt-4o" },
           session: { id: "s1" },
           context: { scope: "none" as const },
-        };
+        }];
       },
     };
 
@@ -403,7 +403,7 @@ describe("runOrchestrator", () => {
       async decide() {
         step++;
         if (step === 1) {
-          return {
+          return [{
             tool: "launch_agent",
             agentId: "a1",
             task: "do work",
@@ -411,9 +411,9 @@ describe("runOrchestrator", () => {
             model: { modelId: "claude-sonnet-4-6" },
             session: { id: "s1" },
             context: { scope: "none" as const },
-          };
+          }];
         }
-        return { tool: "finish", summary: "done" };
+        return [{ tool: "finish", summary: "done" }];
       },
     };
 
@@ -456,7 +456,7 @@ describe("runOrchestrator", () => {
       async decide() {
         step++;
         if (step === 1) {
-          return {
+          return [{
             tool: "launch_agent",
             agentId: "a1",
             task: "do work",
@@ -464,12 +464,12 @@ describe("runOrchestrator", () => {
             model: { modelId: "claude-sonnet-4-6" },
             session: { id: "s1" },
             context: { scope: "none" as const },
-          };
+          }];
         }
         // Step 2: wait for agent
-        if (step === 2) return { tool: "wait_for_agent", agentId: "a1", timeoutMs: 5000 };
+        if (step === 2) return [{ tool: "wait_for_agent", agentId: "a1", timeoutMs: 5000 }];
         // Step 3: finish WITHOUT calling merge_agent_work
-        return { tool: "finish", summary: "done without merge" };
+        return [{ tool: "finish", summary: "done without merge" }];
       },
     };
 
@@ -526,7 +526,7 @@ describe("runOrchestrator", () => {
       async decide() {
         if (!launched) {
           launched = true;
-          return {
+          return [{
             tool: "launch_agent",
             agentId: "a1",
             task: "do work",
@@ -534,10 +534,10 @@ describe("runOrchestrator", () => {
             model: { modelId: "claude-sonnet-4-6" },
             session: { id: "s1" },
             context: { scope: "none" as const },
-          };
+          }];
         }
         // Never call merge or finish — just store context until max iterations
-        return { tool: "store_context", sessionId: "s1", kind: "note" as const, content: "thinking..." };
+        return [{ tool: "store_context", sessionId: "s1", kind: "note" as const, content: "thinking..." }];
       },
     };
 
@@ -586,7 +586,7 @@ describe("runOrchestrator", () => {
       async decide() {
         step++;
         if (step === 1) {
-          return {
+          return [{
             tool: "launch_agent",
             agentId: "a1",
             task: "do work",
@@ -594,9 +594,9 @@ describe("runOrchestrator", () => {
             model: { modelId: "claude-sonnet-4-6" },
             session: { id: "s1" },
             context: { scope: "none" as const },
-          };
+          }];
         }
-        return { tool: "finish", summary: "done" };
+        return [{ tool: "finish", summary: "done" }];
       },
     };
 
@@ -647,7 +647,7 @@ describe("runOrchestrator", () => {
       async decide() {
         step++;
         if (step === 1) {
-          return {
+          return [{
             tool: "launch_agent",
             agentId: "a1",
             task: "do work",
@@ -655,9 +655,9 @@ describe("runOrchestrator", () => {
             model: { modelId: "claude-sonnet-4-6" },
             session: { id: "s1" },
             context: { scope: "none" as const },
-          };
+          }];
         }
-        return { tool: "finish", summary: "done" };
+        return [{ tool: "finish", summary: "done" }];
       },
     };
 
@@ -709,7 +709,7 @@ describe("runOrchestrator", () => {
       async decide() {
         step++;
         if (step === 1) {
-          return {
+          return [{
             tool: "launch_agent",
             agentId: "a1",
             task: "do work",
@@ -717,10 +717,10 @@ describe("runOrchestrator", () => {
             model: { modelId: "claude-sonnet-4-6" },
             session: { id: "s1" },
             context: { scope: "none" as const },
-          };
+          }];
         }
-        if (step === 2) return { tool: "merge_agent_work", agentId: "a1", commitMessage: "feat: done" };
-        return { tool: "finish", summary: "done" };
+        if (step === 2) return [{ tool: "merge_agent_work", agentId: "a1", commitMessage: "feat: done" }];
+        return [{ tool: "finish", summary: "done" }];
       },
     };
 
@@ -768,7 +768,7 @@ describe("runOrchestrator", () => {
       async decide() {
         step++;
         if (step === 1) {
-          return {
+          return [{
             tool: "launch_agent",
             agentId: "a1",
             task: "do work",
@@ -776,11 +776,11 @@ describe("runOrchestrator", () => {
             model: { modelId: "claude-sonnet-4-6" },
             session: { id: "s1" },
             context: { scope: "none" as const },
-          };
+          }];
         }
-        if (step === 2) return { tool: "wait_for_agent", agentId: "a1", timeoutMs: 5000 };
-        if (step === 3) return { tool: "merge_agent_work", agentId: "a1", commitMessage: "feat: done" };
-        return { tool: "finish", summary: "done" };
+        if (step === 2) return [{ tool: "wait_for_agent", agentId: "a1", timeoutMs: 5000 }];
+        if (step === 3) return [{ tool: "merge_agent_work", agentId: "a1", commitMessage: "feat: done" }];
+        return [{ tool: "finish", summary: "done" }];
       },
     };
 
