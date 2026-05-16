@@ -15,13 +15,13 @@ export async function cmdChat(task: string): Promise<void> {
   const harnessType = config.defaultHarnessType ?? "claude-code";
   const adapter = orchestratorDeps.harnessAdapters.get(harnessType);
   if (!adapter) {
-    console.error(`No adapter for harness type "${harnessType}". Set defaultHarnessType in loom.config.js.`);
+    console.error(`No adapter for harness type "${harnessType}". Set defaultHarnessType in loom.config.json.`);
     process.exit(1);
   }
 
   const modelId = orchestratorDeps.defaultModelId;
   if (!modelId) {
-    console.error("models.implementer/defaultModelId is required in loom.config.js for chat mode.");
+    console.error("models.implementer/defaultModelId is required in loom.config.json for chat mode.");
     process.exit(1);
   }
 

@@ -31,25 +31,6 @@ In your project root, create `loom.config.json`:
 }
 ```
 
-For advanced setups (custom roles, allowlists, embedding functions), use `loom.config.js`:
-
-```js
-import { ClaudeCliReasoningEngine } from "@loom/reasoning-claude";
-
-export default {
-  models: {
-    advisor: "claude-opus-4-6",
-    implementer: "claude-sonnet-4-6",
-  },
-  reasoning: (roles) => new ClaudeCliReasoningEngine("claude", process.cwd(), roles, {
-    advisorModelId: "claude-opus-4-6",
-    defaultAgentModelId: "claude-sonnet-4-6",
-  }),
-  allowedModelIds: ["claude-sonnet-4-6", "claude-opus-4-6"],
-  allowedHarnessTypes: ["claude-code"],
-};
-```
-
 ### 2. Run a task
 
 ```bash
@@ -112,12 +93,12 @@ Both modes share the same command bus. Messages sent from either the TUI or web 
 
 ## Configuration
 
-### `loom.config.json` / `loom.config.js`
+### `loom.config.json`
 
 | Field | Type | Description |
 |---|---|---|
-| `reasoning` | `object \| ReasoningEngine \| function` | **Required.** The reasoning engine that drives the orchestrator. |
-| `reasoning.engine` | `string` | Engine name (JSON config only). Use `"claude-cli"`. |
+| `reasoning` | `object` | **Required.** The reasoning engine that drives the orchestrator. |
+| `reasoning.engine` | `string` | Engine name. Use `"claude-cli"`. |
 | `reasoning.cliPath` | `string` | Path to the CLI binary for the chosen engine (e.g. `"/usr/local/bin/claude"`). Defaults to `"claude"`. |
 | `models.advisor` | `string` | Model used by the orchestrator for smart advice/planning decisions. |
 | `models.implementer` | `string` | Default model used by launched heavy-lifting implementation agents. |
@@ -135,8 +116,6 @@ Both modes share the same command bus. Messages sent from either the TUI or web 
 | `testCommand` | `string` | Default test command for the `run_tests` tool. |
 | `maxIterations` | `number` | Max orchestrator loop iterations (default: 100). |
 | `roles` | `CreateRole[]` | Custom role presets. |
-| `embed` | `EmbedFn` | Custom embedding function for context store (JS config only). |
-| `harnessAdapters` | `Record<string, HarnessAdapter>` | Custom harness adapters (JS config only). |
 
 ### Allowlists
 
@@ -157,23 +136,20 @@ If the reasoning engine attempts to `launch_agent` with a disallowed model or ha
 
 Loom supports [Zhipu AI](https://bigmodel.cn) (ZAI) GLM models — including GLM-4 and the GLM-5.1 (Z1) series — as the orchestrator's reasoning engine via `@loom/reasoning-zai`. The engine uses an OpenAI-compatible SDK pointed at Zhipu's API, so it works wherever the `openai` package works.
 
-Install the package and create a `loom.config.js`:
+Install the package and create a `loom.config.json`:
 
-```js
-import { ZaiReasoningEngine } from "@loom/reasoning-zai";
-
-export default {
-  reasoning: (roles) => new ZaiReasoningEngine(
-    undefined,         // reads ZAI_API_KEY or ZHIPU_API_KEY from env
-    "glm-z1-flash",    // GLM-5.1 (Z1 series); use "glm-4-flash" for GLM-4
-    30_000,            // per-request timeout in ms
-    roles,
-    {
-      defaultAgentModelId: "claude-sonnet-4-6",
-      defaultHarnessType: "claude-code",
-    }
-  ),
-};
+```json
+{
+  "models": {
+    "advisor": "glm-z1-flash",
+    "implementer": "claude-sonnet-4-6"
+  },
+  "reasoning": {
+    "engine": "zai",
+    "defaultAgentModelId": "claude-sonnet-4-6",
+    "defaultHarnessType": "claude-code"
+  }
+}
 ```
 
 Set your API key before running:

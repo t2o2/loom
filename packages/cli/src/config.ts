@@ -55,13 +55,8 @@ export interface LoomConfig {
   /**
    * The reasoning engine that drives the orchestrator.
    *
-   * Accepts three forms:
-   * 1. A `ReasoningJsonConfig` object (for loom.config.json):
-   *      `{ "engine": "claude-cli" }`
-   * 2. A `ReasoningEngine` instance (for loom.config.js):
-   *      `new ClaudeCliReasoningEngine(...)`
-   * 3. A factory function `(roles) => ReasoningEngine` (for loom.config.js):
-   *      `(roles) => new ClaudeCliReasoningEngine("claude", process.cwd(), roles, { ... })`
+   * Accepts a `ReasoningJsonConfig` object:
+   *   `{ "engine": "claude-cli" }`
    *
    * Required — Loom has no built-in default.
    */
@@ -69,24 +64,12 @@ export interface LoomConfig {
 }
 
 export async function loadConfig(workingDir: string): Promise<Partial<LoomConfig>> {
-  // 1. Try loom.config.json (pure JSON)
   const jsonPath = join(workingDir, "loom.config.json");
   try {
     const raw = await readFile(jsonPath, "utf-8");
     const cfg = JSON.parse(raw) as Partial<LoomConfig>;
     return cfg ?? {};
   } catch {
-    // Not found or invalid — fall through
-  }
-
-  // 2. Try loom.config.js (JS module)
-  const jsPath = join(workingDir, "loom.config.js");
-  try {
-    const mod = (await import(jsPath)) as { default?: Partial<LoomConfig> } | Partial<LoomConfig>;
-    const cfg = "default" in mod && mod.default ? mod.default : (mod as Partial<LoomConfig>);
-    return cfg ?? {};
-  } catch {
-    // No config file found
     return {};
   }
 }
