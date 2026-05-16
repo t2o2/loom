@@ -3,6 +3,17 @@ import { LanceContextStore, simpleEmbedding, localEmbedding } from "./index.js";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { createRequire } from "module";
+
+// localEmbedding pulls in @xenova/transformers which statically imports sharp;
+// skip the semantic test when sharp's native binary isn't available.
+let sharpAvailable = false;
+try {
+  createRequire(import.meta.url)("sharp");
+  sharpAvailable = true;
+} catch {
+  // native binary not built for this platform/Node version
+}
 
 let tmpDir: string;
 
@@ -57,7 +68,7 @@ describe("LanceContextStore", () => {
   });
 
   // Semantic test: verifies the real model finds the closest match by meaning
-  it("localEmbedding: ranks semantically similar entry first", async () => {
+  it.skipIf(!sharpAvailable)("localEmbedding: ranks semantically similar entry first", async () => {
     const store = makeTmpStore(localEmbedding);
     const now = Date.now();
 
