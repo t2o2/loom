@@ -1,3 +1,4 @@
+export * from "./ws-types.js";
 export * from "./provider/types.js";
 export * from "./provider/detect.js";
 export * from "./role/types.js";

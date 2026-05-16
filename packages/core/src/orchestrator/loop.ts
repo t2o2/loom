@@ -81,6 +81,14 @@ export async function runOrchestrator(
         timestamp: Date.now(),
       });
 
+      const pendingUserMessages = opts.commandBus?.drainUserMessages?.() ?? [];
+      for (const { sessionId: msgSid, content } of pendingUserMessages) {
+        if (msgSid !== sessionId) continue;
+        const event: SessionEvent = { type: "user_message", content, timestamp: Date.now() };
+        await sessionStore.appendEvent(sessionId, event);
+        onEvent?.(event);
+      }
+
       const recentEvents = (await sessionStore.getEvents(sessionId)).slice(-20);
       const observation: OrchestratorObservation = {
         sessionId,
