@@ -33,9 +33,14 @@ function ensureLoomGitignore(projectRoot: string): void {
   } catch {
     // File doesn't exist yet
   }
-  const lines = content.split("\n");
-  if (lines.some((l) => l.trim() === ".loom/")) return;
-  const suffix = content === "" || content.endsWith("\n") ? ".loom/\n" : "\n.loom/\n";
+  const lines = content.split("\n").map((l) => l.trim());
+  // Ignore all of .loom/ except loom.config.json (which should be committable).
+  const needsIgnore = !lines.includes(".loom/");
+  const needsException = !lines.includes("!.loom/loom.config.json");
+  if (!needsIgnore && !needsException) return;
+  let suffix = content === "" || content.endsWith("\n") ? "" : "\n";
+  if (needsIgnore) suffix += ".loom/\n";
+  if (needsException) suffix += "!.loom/loom.config.json\n";
   writeFileSync(gitignorePath, content + suffix);
 }
 
@@ -94,7 +99,7 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
   if (!reasoningConfig) {
     throw new Error(
       "No reasoning engine configured.\n\n" +
-      "Add a loom.config.json to your project:\n\n" +
+      "Create .loom/loom.config.json in your project:\n\n" +
       '  {\n' +
       '    "models": {\n' +
       '      "advisor": "claude-opus-4-6",\n' +

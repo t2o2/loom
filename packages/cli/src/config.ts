@@ -65,24 +65,33 @@ export interface LoomConfig {
   reasoning: ReasoningJsonConfig | ReasoningEngine | ((roles: Role[]) => ReasoningEngine);
 }
 
-async function tryReadJson(filePath: string): Promise<Partial<LoomConfig>> {
+async function tryReadJson(filePath: string): Promise<Partial<LoomConfig> | null> {
   try {
     const raw = await readFile(filePath, "utf-8");
     return (JSON.parse(raw) as Partial<LoomConfig>) ?? {};
   } catch {
-    return {};
+    return null;
   }
 }
 
 /**
- * Load config from up to two locations, merged in order:
- *   1. <workingDir>/loom.config.json  — committed project config
- *   2. <workingDir>/.loom/loom.config.json — local override (gitignored)
+ * Load config from the canonical location: <workingDir>/.loom/loom.config.json
  *
- * The local override wins on any key it defines.
+ * Falls back to <workingDir>/loom.config.json with a deprecation warning so
+ * existing projects keep working during the transition.
  */
 export async function loadConfig(workingDir: string): Promise<Partial<LoomConfig>> {
-  const projectCfg = await tryReadJson(join(workingDir, "loom.config.json"));
-  const localCfg = await tryReadJson(join(workingDir, ".loom", "loom.config.json"));
-  return { ...projectCfg, ...localCfg };
+  const canonical = await tryReadJson(join(workingDir, ".loom", "loom.config.json"));
+  if (canonical) return canonical;
+
+  const legacy = await tryReadJson(join(workingDir, "loom.config.json"));
+  if (legacy) {
+    process.stderr.write(
+      "[loom] Deprecation: loom.config.json found in project root. "
+      + "Move it to .loom/loom.config.json — that is now the canonical location.\n",
+    );
+    return legacy;
+  }
+
+  return {};
 }
