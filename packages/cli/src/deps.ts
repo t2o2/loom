@@ -71,16 +71,7 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
       '      "implementer": "claude-sonnet-4-6"\n' +
       '    },\n' +
       '    "reasoning": { "engine": "claude-cli" }\n' +
-      '  }\n' +
-      "\nOr use loom.config.js for advanced setups:\n\n" +
-      "  import { ClaudeCliReasoningEngine } from \"@loom/reasoning-claude\";\n" +
-      "  export default {\n" +
-      "    models: { advisor: \"claude-opus-4-6\", implementer: \"claude-sonnet-4-6\" },\n" +
-      "    reasoning: (roles) => new ClaudeCliReasoningEngine(\"claude\", process.cwd(), roles, {\n" +
-      "      advisorModelId: \"claude-opus-4-6\",\n" +
-      "      defaultAgentModelId: \"claude-sonnet-4-6\",\n" +
-      "    }),\n" +
-      "  };\n",
+      '  }\n',
     );
   }
 

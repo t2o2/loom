@@ -40,6 +40,3 @@ npm-debug.log*
 
 # Coverage
 coverage/
-
-# Local config (project-specific overrides)
-packages/cli/loom.config.js

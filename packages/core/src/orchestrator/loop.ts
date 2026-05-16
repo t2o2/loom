@@ -261,7 +261,7 @@ async function executeBuiltinTool(
       const resolvedModelId = decision.model.modelId ?? role?.modelId ?? ctx.defaultModelId;
       if (!resolvedModelId) {
         throw new Error(
-          `No modelId resolved for agent "${decision.agentId}". Set models.implementer/defaultModelId in loom.config.js or specify model.modelId in the tool call.`,
+          `No modelId resolved for agent "${decision.agentId}". Set models.implementer/defaultModelId in loom.config.json or specify model.modelId in the tool call.`,
         );
       }
 
