@@ -6,7 +6,20 @@ const ID = "agent-1";
 describe("PiProtocol", () => {
   const protocol = new PiProtocol();
 
-  it("returns text_output for message_update with text_delta", () => {
+  it("returns text_output for current message_update text_delta", () => {
+    const line = JSON.stringify({
+      type: "message_update",
+      assistantMessageEvent: {
+        type: "text_delta",
+        delta: "Hello!",
+      },
+    });
+    const result = protocol.processLine(ID, line);
+    expect(result.events[0]).toMatchObject({ type: "text_output", content: "Hello!" });
+    expect(result.isDone).toBe(false);
+  });
+
+  it("returns text_output for legacy content-block text_delta", () => {
     const line = JSON.stringify({
       type: "message_update",
       assistantMessageEvent: {
@@ -39,12 +52,29 @@ describe("PiProtocol", () => {
     expect(result.events[0]).toMatchObject({ type: "tool_call", toolName: "bash" });
   });
 
-  it("returns tool_result for tool_execution_end", () => {
+  it("returns tool_result for string tool_execution_end", () => {
     const line = JSON.stringify({
       type: "tool_execution_end",
       toolCallId: "tc1",
       toolName: "bash",
       result: "hi\n",
+      isError: false,
+    });
+    const result = protocol.processLine(ID, line);
+    expect(result.events[0]).toMatchObject({
+      type: "tool_result",
+      toolName: "bash",
+      output: "hi\n",
+      isError: false,
+    });
+  });
+
+  it("returns tool_result text from current Pi rich content", () => {
+    const line = JSON.stringify({
+      type: "tool_execution_end",
+      toolCallId: "tc1",
+      toolName: "bash",
+      result: { content: [{ type: "text", text: "hi\n" }] },
       isError: false,
     });
     const result = protocol.processLine(ID, line);

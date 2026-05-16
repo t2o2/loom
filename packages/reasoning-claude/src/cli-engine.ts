@@ -41,11 +41,13 @@ export interface ReasoningConfig {
   testCommand?: string;
   maxIterations?: number;
   defaultModelId?: string;
+  defaultHarnessType?: string;
 }
 
 function buildSystemPrompt(config: ReasoningConfig, roles: Role[]): string {
   const testCmd = config.testCommand ?? "<test-command>";
   const modelId = config.defaultModelId ?? "<model-id>";
+  const harnessType = config.defaultHarnessType ?? "claude-code";
   const maxIter = config.maxIterations ?? 20;
 
   const base = `You are Loom, a meta-orchestrator for coding agents.
@@ -56,14 +58,14 @@ Each iteration you receive observations about the current state.
 Respond with ONLY a JSON object — no markdown, no explanation, just raw JSON.
 
 Each launch_agent specifies four independent dimensions:
-  harness  — where/how the agent runs (type, workingDir, optional dockerImage)
+  harness  — where/how the agent runs (type, workingDir, optional dockerImage). Default harness type: "${harnessType}".
   model    — which LLM and its config (modelId, systemPrompt, allowedTools, temperature)
   session  — the agent's own event log (id, optional forkFromId)
   context  — what memory the agent starts with (scope: none|session|project)
 roleId is an optional preset that fills in model and harness defaults.
 
 Available tools (respond with exactly one):
-- {"tool":"launch_agent","agentId":"<id>","task":"<task>","harness":{"type":"<harness-type>","workingDir":"<dir>"},"model":{"modelId":"${modelId}"},"session":{"id":"<uuid>"},"context":{"scope":"project"},"roleId":"<role>"}
+- {"tool":"launch_agent","agentId":"<id>","task":"<task>","harness":{"type":"${harnessType}","workingDir":"<dir>"},"model":{"modelId":"${modelId}"},"session":{"id":"<uuid>"},"context":{"scope":"project"},"roleId":"<role>"}
 - {"tool":"wait_for_agent","agentId":"<id>","timeoutMs":300000}
 - {"tool":"merge_agent_work","agentId":"<id>","commitMessage":"<msg>"}
 - {"tool":"kill_agent","agentId":"<id>"}
@@ -75,7 +77,7 @@ Available tools (respond with exactly one):
 - {"tool":"finish","summary":"<result summary>"}
 
 Strategy:
-1. If no active agents and task not done: launch_agent with the most appropriate roleId
+1. If no active agents and task not done: launch_agent with harness.type="${harnessType}" and the most appropriate roleId
 2. After launch_agent: immediately issue wait_for_agent for that agentId — do NOT skip this
 3. After wait_for_agent: if agent completed successfully (exit=0), issue run_tests to verify correctness
 4. After run_tests passes: issue merge_agent_work then finish

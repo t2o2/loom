@@ -3,7 +3,19 @@ import type { AgentProtocol, NormalizedResult } from "./protocol.js";
 
 interface PiAssistantEvent {
   type?: string;
-  delta?: { type?: string; text?: string };
+  // Current Pi JSON mode emits text deltas as a string on `delta`.
+  // Older content-block shaped events used `{ type: "text_delta", text: "..." }`.
+  delta?: string | { type?: string; text?: string };
+  content?: string;
+}
+
+interface PiTextContent {
+  type?: string;
+  text?: string;
+}
+
+interface PiToolResultObject {
+  content?: string | PiTextContent[];
 }
 
 interface PiEvent {
@@ -11,9 +23,41 @@ interface PiEvent {
   toolCallId?: string;
   toolName?: string;
   args?: unknown;
-  result?: string;
+  result?: unknown;
   isError?: boolean;
   assistantMessageEvent?: PiAssistantEvent;
+}
+
+function extractAssistantText(evt: PiAssistantEvent | undefined): string | null {
+  if (!evt) return null;
+
+  if (evt.type === "text_delta" && typeof evt.delta === "string") {
+    return evt.delta;
+  }
+
+  if (evt.type === "content_block_delta" && typeof evt.delta === "object" && evt.delta?.type === "text_delta" && evt.delta.text) {
+    return evt.delta.text;
+  }
+
+  return null;
+}
+
+function extractToolOutput(result: unknown): string {
+  if (result == null) return "";
+  if (typeof result === "string") return result;
+
+  if (typeof result === "object") {
+    const content = (result as PiToolResultObject).content;
+    if (typeof content === "string") return content;
+    if (Array.isArray(content)) {
+      const text = content
+        .map((block) => block.text ?? "")
+        .join("");
+      if (text) return text;
+    }
+  }
+
+  return JSON.stringify(result);
 }
 
 export class PiProtocol implements AgentProtocol {
@@ -32,10 +76,10 @@ export class PiProtocol implements AgentProtocol {
 
     switch (raw.type) {
       case "message_update": {
-        const evt = raw.assistantMessageEvent;
-        if (evt?.type === "content_block_delta" && evt.delta?.type === "text_delta" && evt.delta.text) {
+        const text = extractAssistantText(raw.assistantMessageEvent);
+        if (text) {
           return {
-            events: [{ type: "text_output", agentId, content: evt.delta.text, timestamp: now }],
+            events: [{ type: "text_output", agentId, content: text, timestamp: now }],
             isDone: false,
           };
         }
@@ -61,7 +105,7 @@ export class PiProtocol implements AgentProtocol {
             type: "tool_result",
             agentId,
             toolName,
-            output: raw.result ?? "",
+            output: extractToolOutput(raw.result),
             isError: raw.isError ?? false,
             timestamp: now,
           }],

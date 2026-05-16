@@ -35,12 +35,21 @@ importers:
       '@loom/harness-claude':
         specifier: workspace:*
         version: link:../harness-claude
+      '@loom/harness-oss':
+        specifier: workspace:*
+        version: link:../harness-oss
+      '@loom/presets':
+        specifier: workspace:*
+        version: link:../presets
       '@loom/reasoning-claude':
         specifier: workspace:*
         version: link:../reasoning-claude
       '@loom/runtime-docker':
         specifier: workspace:*
         version: link:../runtime-docker
+      '@loom/source-git':
+        specifier: workspace:*
+        version: link:../source-git
       '@loom/store-lance':
         specifier: workspace:*
         version: link:../store-lance
@@ -104,6 +113,16 @@ importers:
         specifier: ^5.5.0
         version: 5.9.3
 
+  packages/presets:
+    dependencies:
+      '@loom/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+
   packages/reasoning-claude:
     dependencies:
       '@anthropic-ai/sdk':
@@ -132,6 +151,41 @@ importers:
       '@types/dockerode':
         specifier: ^3.3.29
         version: 3.3.47
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+      vitest:
+        specifier: ^1.6.0
+        version: 1.6.1(@types/node@25.8.0)
+
+  packages/sdk:
+    dependencies:
+      '@loom/core':
+        specifier: workspace:*
+        version: link:../core
+      '@loom/presets':
+        specifier: workspace:*
+        version: link:../presets
+      '@loom/source-git':
+        specifier: workspace:*
+        version: link:../source-git
+      '@loom/store-lance':
+        specifier: workspace:*
+        version: link:../store-lance
+      '@loom/store-sqlite':
+        specifier: workspace:*
+        version: link:../store-sqlite
+    devDependencies:
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+
+  packages/source-git:
+    dependencies:
+      '@loom/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
       typescript:
         specifier: ^5.5.0
         version: 5.9.3

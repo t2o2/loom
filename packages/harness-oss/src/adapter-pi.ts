@@ -7,7 +7,7 @@ export class PiAdapter implements HarnessAdapter {
   readonly harnessType = "pi";
 
   async launch(agentId: string, task: string, harness: HarnessSpec, model: ModelConfig): Promise<AgentHandle> {
-    const args = ["--mode", "json"];
+    const args = ["--mode", "json", "--print", "--no-session"];
     if (model.modelId) args.push("--model", model.modelId);
     args.push(task);
 
@@ -19,6 +19,11 @@ export class PiAdapter implements HarnessAdapter {
 
     proc.stderr?.on("data", () => {});
 
-    return new GenericCliHandle(agentId, proc, new PiProtocol());
+    const handle = new GenericCliHandle(agentId, proc, new PiProtocol());
+    // Pi print mode waits for stdin EOF when stdio is piped.
+    // The task is passed as an argv prompt, so close stdin to let the process finish.
+    proc.stdin?.end();
+
+    return handle;
   }
 }
