@@ -134,14 +134,14 @@ If the reasoning engine attempts to `launch_agent` with a disallowed model or ha
 
 ### ZAI / Zhipu AI reasoning engine
 
-Loom supports [Zhipu AI](https://bigmodel.cn) (ZAI) GLM models — including GLM-4 and the GLM-5.1 (Z1) series — as the orchestrator's reasoning engine via `@loom/reasoning-zai`. The engine uses an OpenAI-compatible SDK pointed at Zhipu's API, so it works wherever the `openai` package works.
+Loom supports [Zhipu AI](https://bigmodel.cn) (ZAI) GLM models — including GLM-5.1 — as the orchestrator's reasoning engine via `@loom/reasoning-zai`. The engine uses native OpenAI-compatible **tool/function calling** with GLM-5.1, with automatic fallback to text-based JSON parsing.
 
-Install the package and create a `loom.config.json`:
+Create a `loom.config.json`:
 
 ```json
 {
   "models": {
-    "advisor": "glm-z1-flash",
+    "advisor": "glm-5.1",
     "implementer": "claude-sonnet-4-6"
   },
   "reasoning": {
@@ -152,9 +152,13 @@ Install the package and create a `loom.config.json`:
 }
 ```
 
-Set your API key before running:
+Set your API key in `.env` or export it:
 
 ```bash
+# Option A: .env file
+ZAI_API_KEY=your-zhipu-api-key
+
+# Option B: environment variable
 export ZAI_API_KEY="your-zhipu-api-key"
 loom "build a REST API for managing todos"
 ```
@@ -165,10 +169,13 @@ Get an API key at [bigmodel.cn/usercenter/apikeys](https://bigmodel.cn/usercente
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `apiKey` | `string \| undefined` | — | Reads `ZAI_API_KEY` or `ZHIPU_API_KEY` if omitted |
-| `modelId` | `string` | `"glm-4-flash"` | Model ID (e.g. `"glm-z1-flash"` for GLM-5.1) |
-| `timeoutMs` | `number` | `30000` | Per-request timeout in milliseconds |
+| `apiKey` | `string \| undefined` | — | Reads `ZAI_API_KEY` or `ZHIPU_API_KEY` from env |
+| `modelId` | `string` | `"glm-5.1"` | Model ID |
+| `timeoutMs` | `number` | `60000` | Per-request timeout in milliseconds |
 | `roles` | `Role[]` | `[]` | Role definitions injected into the system prompt |
+| `config.thinking` | `boolean` | `true` | Enable GLM-5.1 extended thinking mode |
+| `config.maxOutputTokens` | `number` | `65536` | Max output tokens |
+| `config.temperature` | `number` | `1.0` | Sampling temperature |
 | `config.testCommand` | `string` | — | Test command for the `run_tests` tool |
 | `config.maxIterations` | `number` | `100` | Max orchestrator iterations |
 | `config.defaultAgentModelId` | `string` | — | Default model for launched agents |

@@ -1,11 +1,14 @@
 {
   "models": {
-    "advisor": "claude-opus-4-6",
+    "advisor": "glm-5.1",
     "implementer": "claude-sonnet-4-6"
   },
   "reasoning": {
-    "engine": "claude-cli",
-    "testCommand": "pnpm test"
+    "engine": "zai",
+    "defaultAgentModelId": "claude-sonnet-4-6",
+    "defaultHarnessType": "claude-code",
+    "timeoutMs": 120000
   },
-  "seedFiles": ["README.md", "PLAN.md"]
+  "testCommand": "pnpm test",
+  "seedFiles": ["AGENTS.md"]
 }

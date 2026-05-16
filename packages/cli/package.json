@@ -14,9 +14,9 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.27.0",
     "@loom/core": "workspace:*",
-    "@loom/loom-ui": "workspace:*",
     "@loom/harness-claude": "workspace:*",
     "@loom/harness-oss": "workspace:*",
+    "@loom/loom-ui": "workspace:*",
     "@loom/presets": "workspace:*",
     "@loom/reasoning-claude": "workspace:*",
     "@loom/reasoning-zai": "workspace:*",
@@ -24,6 +24,7 @@
     "@loom/source-git": "workspace:*",
     "@loom/store-lance": "workspace:*",
     "@loom/store-sqlite": "workspace:*",
+    "dotenv": "^17.4.2",
     "ink": "^5.0.1",
     "react": "^18.3.1",
     "ws": "^8.20.1"

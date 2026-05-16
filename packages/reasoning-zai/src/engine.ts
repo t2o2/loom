@@ -1,18 +1,26 @@
 import OpenAI from "openai";
-import { z } from "zod";
+import type { ChatCompletionTool } from "openai/resources/chat/completions";
 import type { ReasoningEngine, OrchestratorObservation, AnyTool, Role } from "@loom/core";
-import { OrchestratorToolSchema, DEFAULT_MAX_ITERATIONS } from "@loom/core";
+import { OrchestratorToolSchema, buildToolSchemas, DEFAULT_MAX_ITERATIONS } from "@loom/core";
 
 const ZAI_BASE_URL = "https://open.bigmodel.cn/api/paas/v4";
 
 export interface ZaiReasoningConfig {
   testCommand?: string;
   maxIterations?: number;
-  /** Model used by the orchestrator. Defaults to "glm-4-flash". */
+  /** Model used by the orchestrator. Defaults to "glm-5.1". */
   advisorModelId?: string;
   /** Default model for launched implementation agents. */
   defaultAgentModelId?: string;
   defaultHarnessType?: string;
+  /** Enable GLM-5.1 extended thinking mode. Default: true. */
+  thinking?: boolean;
+  /** Max output tokens. Default: 65536 for GLM-5.1. */
+  maxOutputTokens?: number;
+  /** Temperature. Default: 1.0 (recommended for GLM-5.1 with thinking). */
+  temperature?: number;
+  /** Per-request timeout in ms. Default: 60_000. */
+  timeoutMs?: number;
 }
 
 function buildRolesSection(roles: Role[]): string {
@@ -37,11 +45,8 @@ function buildSystemPrompt(config: ZaiReasoningConfig, roles: Role[]): string {
 
   const base = `You are Loom, a meta-orchestrator for coding agents.
 
-You control coding agents by issuing JSON tool calls.
+You control coding agents by issuing tool calls.
 Each iteration you receive observations about the current state.
-
-Respond with ONLY a JSON array of tool calls — no markdown, no explanation, just raw JSON.
-A single-tool batch is fine: use a JSON array with one element.
 
 Each launch_agent specifies four independent dimensions:
   harness  — where/how the agent runs (type, workingDir, optional dockerImage). Default harness type: "${harnessType}".
@@ -49,18 +54,6 @@ Each launch_agent specifies four independent dimensions:
   session  — the agent's own event log (id is optional and orchestrator-owned; only set forkFromId/forkAtEventIndex when forking)
   context  — what memory the agent starts with (scope: none|session|project)
 roleId is an optional preset that fills in model and harness defaults.
-
-Available tools (respond with a JSON array of one or more tool calls):
-- {"tool":"launch_agent","agentId":"<id>","task":"<task>","harness":{"type":"${harnessType}","workingDir":"<dir>"},"model":{"modelId":"${modelId}"},"session":{},"context":{"scope":"project"},"roleId":"<role>"}
-- {"tool":"wait_for_agent","agentId":"<id>","timeoutMs":300000}
-- {"tool":"merge_agent_work","agentId":"<id>","commitMessage":"<msg>"}
-- {"tool":"kill_agent","agentId":"<id>"}
-- {"tool":"send_message","agentId":"<id>","content":"<message>"}
-- {"tool":"fork_session","sourceSessionId":"<id>","newSessionId":"<id>"}
-- {"tool":"query_context","text":"<search>","limit":5}
-- {"tool":"store_context","sessionId":"<id>","kind":"plan|diff|error|summary|note","content":"<text>"}
-- {"tool":"run_tests","command":"${testCmd}","workingDir":"<dir>","timeoutMs":120000}
-- {"tool":"finish","summary":"<result summary>"}
 
 Strategy:
 1. For a new task: query_context first, then launch agents
@@ -71,7 +64,7 @@ Strategy:
 6. Merges are serialized by the executor — include multiple merge_agent_work calls in one batch only if they are truly independent
 7. If run_tests fails: send_message to the agent with the test output
 8. If an agent errored: consider fork_session and retry, or finish with error summary
-9. A single-tool batch is fine — use a JSON array with one element
+9. A single-tool batch is fine — just call one tool
 10. Max ${maxIter} iterations before you must finish`;
 
   return base + buildRolesSection(roles);
@@ -83,9 +76,14 @@ function buildObservationMessage(obs: OrchestratorObservation): string {
     `Session: ${obs.sessionId}`,
     `Iteration: ${obs.iterationCount}`,
     `Active agents: ${obs.activeAgents.length === 0 ? "none" : obs.activeAgents.map((a) => `${a.agentId}(${a.status})`).join(", ")}`,
-    "",
-    "Recent events (last 10):",
   ];
+
+  if (obs.contextSnippets?.length) {
+    lines.push("", "Context snippets:");
+    for (const s of obs.contextSnippets) lines.push(`  ${s}`);
+  }
+
+  lines.push("", "Recent events (last 10):");
 
   for (const e of obs.recentEvents.slice(-10)) {
     switch (e.type) {
@@ -115,8 +113,25 @@ function buildObservationMessage(obs: OrchestratorObservation): string {
     }
   }
 
-  lines.push("", "Respond with a JSON array of one or more tool calls:");
   return lines.join("\n");
+}
+
+/** Convert Loom ToolDefinitions to OpenAI ChatCompletionTool format. */
+function toOpenAITools(loomTools: ReturnType<typeof buildToolSchemas>): ChatCompletionTool[] {
+  return loomTools.map((t) => ({
+    type: "function" as const,
+    function: {
+      name: t.name,
+      description: t.description,
+      parameters: t.inputSchema as Record<string, unknown>,
+    },
+  }));
+}
+
+/** Parse a tool_call from OpenAI response into Loom AnyTool shape. */
+function parseToolCall(name: string, argsJson: string): AnyTool {
+  const args = JSON.parse(argsJson) as Record<string, unknown>;
+  return { tool: name, ...args };
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -126,11 +141,15 @@ export class ZaiReasoningEngine implements ReasoningEngine {
   private modelId: string;
   private timeoutMs: number;
   private systemPrompt: string;
+  private openaiTools: ChatCompletionTool[];
+  private thinking: boolean;
+  private maxOutputTokens: number;
+  private temperature: number;
 
   constructor(
     apiKey?: string,
-    modelId = "glm-4-flash",
-    timeoutMs = 30_000,
+    modelId = "glm-5.1",
+    timeoutMs = 60_000,
     roles: Role[] = [],
     config: ZaiReasoningConfig = {},
   ) {
@@ -147,11 +166,14 @@ export class ZaiReasoningEngine implements ReasoningEngine {
     this.modelId = modelId;
     this.timeoutMs = timeoutMs;
     this.systemPrompt = buildSystemPrompt(config, roles);
+    this.openaiTools = toOpenAITools(buildToolSchemas());
+    this.thinking = config.thinking ?? true;
+    this.maxOutputTokens = config.maxOutputTokens ?? 65536;
+    this.temperature = config.temperature ?? 1.0;
   }
 
   async decide(obs: OrchestratorObservation): Promise<AnyTool[]> {
     const userContent = buildObservationMessage(obs);
-    let correctionNote = "";
     let lastError: Error | null = null;
 
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -160,40 +182,87 @@ export class ZaiReasoningEngine implements ReasoningEngine {
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-        let text: string;
+
         try {
+          // Build request params — use native tool calling
+          const requestParams: OpenAI.ChatCompletionCreateParams = {
+            model: this.modelId,
+            max_tokens: this.maxOutputTokens,
+            temperature: this.temperature,
+            messages: [
+              { role: "system", content: this.systemPrompt },
+              { role: "user", content: userContent },
+            ],
+            tools: this.openaiTools,
+            tool_choice: "auto",
+          };
+
+          // Enable thinking mode for GLM-5.1 (non-standard param, spread into request)
+          if (this.thinking) {
+            (requestParams as unknown as Record<string, unknown>)['thinking'] = { type: "enabled" };
+          }
+
           const response = await this.client.chat.completions.create(
-            {
-              model: this.modelId,
-              max_tokens: 1024,
-              messages: [
-                { role: "system", content: this.systemPrompt + correctionNote },
-                { role: "user", content: userContent },
-              ],
-            },
+            requestParams,
             { signal: controller.signal },
           );
-          text = response.choices[0]?.message?.content ?? "";
+
+          const message = response.choices[0]?.message;
+          if (!message) throw new Error("No message in GLM response");
+
+          // ── Native tool calls path ──
+          if (message.tool_calls && message.tool_calls.length > 0) {
+            const tools: AnyTool[] = [];
+            for (const tc of message.tool_calls) {
+              try {
+                const parsed = parseToolCall(tc.function.name, tc.function.arguments);
+                tools.push(parsed);
+              } catch (err) {
+                throw new Error(
+                  `Failed to parse tool call "${tc.function.name}": ${(err as Error).message}\n` +
+                  `Arguments: ${tc.function.arguments.slice(0, 200)}`,
+                );
+              }
+            }
+            // Validate the whole batch with Zod
+            const validated = tools.map((t) => {
+              const result = OrchestratorToolSchema.safeParse(t);
+              if (!result.success) {
+                throw new Error(
+                  `Invalid tool call from GLM: ${JSON.stringify(t).slice(0, 300)}\n` +
+                  `Validation: ${result.error.message}`,
+                );
+              }
+              return result.data;
+            });
+            return validated;
+          }
+
+          // ── Fallback: text response containing JSON ──
+          // GLM may occasionally return tool calls as text instead of native tool_calls
+          const text = message.content ?? "";
+          if (text.trim()) {
+            const jsonMatch = text.match(/(\[[\s\S]*\]|\{[\s\S]*\})/);
+            if (jsonMatch?.[0]) {
+              const raw = JSON.parse(jsonMatch[0]) as unknown;
+              const toolsArray: unknown[] = Array.isArray(raw) ? raw : [raw];
+              const parsed = await import("zod").then((z) => z.array(OrchestratorToolSchema).safeParse(toolsArray));
+              if (parsed.success) return parsed.data;
+            }
+          }
+
+          throw new Error(
+            `GLM returned neither tool_calls nor valid JSON. Content: ${(text).slice(0, 300)}`,
+          );
         } finally {
           clearTimeout(timer);
         }
-
-        const jsonMatch = text.match(/(\[[\s\S]*\]|\{[\s\S]*\})/);
-        if (!jsonMatch?.[0]) throw new Error(`No JSON found in response: ${text.slice(0, 200)}`);
-
-        const raw = JSON.parse(jsonMatch[0]) as unknown;
-        const toolsArray: unknown[] = Array.isArray(raw) ? raw : [raw];
-        const parsed = z.array(OrchestratorToolSchema).safeParse(toolsArray);
-
-        if (!parsed.success) {
-          correctionNote = `\n\nPrevious attempt returned invalid tool calls: ${parsed.error.message}\nPlease correct and return a valid JSON array of tool calls.`;
-          lastError = new Error(`Invalid tools from orchestrator: ${parsed.error.message}`);
-          continue;
-        }
-
-        return parsed.data;
       } catch (err) {
         lastError = err as Error;
+        // Don't retry on abort (timeout) — throw immediately
+        if ((err as Error).name === "AbortError") {
+          throw new Error(`GLM request timed out after ${this.timeoutMs}ms`);
+        }
       }
     }
 

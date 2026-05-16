@@ -32,8 +32,8 @@ export function resolveReasoning(config: ReasoningJsonConfig, roles: Role[]): Re
 registerReasoningEngine("zai", (roles, cfg) => {
   return new ZaiReasoningEngine(
     undefined,
-    cfg.advisorModelId ?? "glm-4-flash",
-    30_000,
+    cfg.advisorModelId ?? "glm-5.1",
+    cfg.timeoutMs ?? 60_000,
     roles,
     {
       ...(cfg.defaultAgentModelId != null ? { defaultAgentModelId: cfg.defaultAgentModelId } : {}),

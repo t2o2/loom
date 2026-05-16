@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "dotenv/config";
 import { cmdRun } from "./commands/run.js";
 import { cmdList } from "./commands/list.js";
 import { cmdResume } from "./commands/resume.js";
