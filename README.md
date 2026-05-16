@@ -86,7 +86,7 @@ loom resume abc12345
 | `dataDir` | `string` | Directory for persisted data. Defaults to `~/.loom`. |
 | `seedFiles` | `string[]` | Files to seed into context on first run. Defaults to `["README.md"]`. |
 | `testCommand` | `string` | Default test command for the `run_tests` tool. |
-| `maxIterations` | `number` | Max orchestrator loop iterations (default: 20). |
+| `maxIterations` | `number` | Max orchestrator loop iterations (default: 100). |
 | `roles` | `CreateRole[]` | Custom role presets. |
 | `embed` | `EmbedFn` | Custom embedding function for context store (JS config only). |
 | `harnessAdapters` | `Record<string, HarnessAdapter>` | Custom harness adapters (JS config only). |

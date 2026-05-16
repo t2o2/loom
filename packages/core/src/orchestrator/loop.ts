@@ -42,7 +42,7 @@ export async function runOrchestrator(
   opts: RunOptions = {},
 ): Promise<string> {
   const { reasoning, sessionStore, contextStore, harnessAdapters } = deps;
-  const maxIterations = opts.maxIterations ?? 20;
+  const maxIterations = opts.maxIterations ?? 100;
   const workingDir = opts.workingDir ?? ".";
   const onEvent = opts.onEvent;
   const sourceControl = deps.sourceControl ?? null;

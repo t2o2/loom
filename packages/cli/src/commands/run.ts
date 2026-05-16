@@ -13,7 +13,7 @@ export async function cmdRun(task: string): Promise<void> {
 
   const result = await runOrchestrator(task, orchestratorDeps, {
     workingDir,
-    maxIterations: config.maxIterations ?? 20,
+    maxIterations: config.maxIterations ?? 100,
     onEvent: printEvent,
   });
 

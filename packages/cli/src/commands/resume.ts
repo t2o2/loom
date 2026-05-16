@@ -26,7 +26,7 @@ export async function cmdResume(partialId: string): Promise<void> {
 
   const result = await runOrchestrator(resumeTask, orchestratorDeps, {
     workingDir: process.cwd(),
-    maxIterations: config.maxIterations ?? 20,
+    maxIterations: config.maxIterations ?? 100,
     sessionId: newId,
     onEvent: printEvent,
   });

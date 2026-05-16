@@ -53,7 +53,7 @@ function buildSystemPrompt(config: ReasoningConfig, roles: Role[]): string {
   const testCmd = config.testCommand ?? "<test-command>";
   const modelId = config.defaultAgentModelId ?? config.defaultModelId ?? "<agent-model-id>";
   const harnessType = config.defaultHarnessType ?? "claude-code";
-  const maxIter = config.maxIterations ?? 20;
+  const maxIter = config.maxIterations ?? 100;
 
   const base = `You are Loom, a meta-orchestrator for coding agents.
 
