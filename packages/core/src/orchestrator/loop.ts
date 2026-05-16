@@ -1,5 +1,6 @@
-import type { ReasoningEngine, OrchestratorObservation, CommandRunner } from "./ports.js";
+import type { ReasoningEngine, OrchestratorObservation, CommandRunner, AnyTool, CustomToolHandler, IsolationHandle, SourceControl } from "./ports.js";
 import type { OrchestratorTool } from "./tools.js";
+import { OrchestratorToolSchema } from "./tools.js";
 import type { SessionStore } from "../session/ports.js";
 import type { ContextStore } from "../context/ports.js";
 import type { RoleStore } from "../role/ports.js";
@@ -8,8 +9,7 @@ import type { HarnessSpec, AgentHandle } from "../harness/types.js";
 import type { ModelConfig } from "../model/types.js";
 import type { SessionEvent } from "../session/types.js";
 import { forkSession } from "../session/logic.js";
-import { createWorktree, mergeWorktree } from "./worktree.js";
-import type { WorktreeHandle } from "./worktree.js";
+import { GitSourceControl } from "./worktree.js";
 import { randomUUID } from "crypto";
 
 export interface OrchestratorDeps {
@@ -20,6 +20,8 @@ export interface OrchestratorDeps {
   roleStore?: RoleStore;
   commandRunner?: CommandRunner;
   defaultModelId?: string;
+  sourceControl?: SourceControl;
+  customToolHandlers?: Map<string, CustomToolHandler>;
 }
 
 export interface RunOptions {
@@ -38,6 +40,7 @@ export async function runOrchestrator(
   const maxIterations = opts.maxIterations ?? 20;
   const workingDir = opts.workingDir ?? process.cwd();
   const onEvent = opts.onEvent;
+  const sourceControl = deps.sourceControl ?? new GitSourceControl();
 
   const sessionId = opts.sessionId ?? randomUUID();
   if (!opts.sessionId) {
@@ -45,7 +48,7 @@ export async function runOrchestrator(
   }
 
   const activeAgents = new Map<string, AgentHandle>();
-  const agentWorktrees = new Map<string, WorktreeHandle>();
+  const agentWorktrees = new Map<string, IsolationHandle>();
   const agentSummaries = new Map<string, AgentSummary>();
   let iterationCount = 0;
 
@@ -79,10 +82,12 @@ export async function runOrchestrator(
         commandRunner: deps.commandRunner,
         onEvent,
         defaultModelId: deps.defaultModelId,
+        sourceControl,
+        customToolHandlers: deps.customToolHandlers,
       });
 
       if (decision.tool === "finish") {
-        return decision.summary;
+        return typeof decision["summary"] === "string" ? decision["summary"] : "";
       }
     }
 
@@ -107,11 +112,13 @@ interface ExecutionContext {
   harnessAdapters: Map<string, HarnessAdapter>;
   roleStore: RoleStore | undefined;
   activeAgents: Map<string, AgentHandle>;
-  agentWorktrees: Map<string, WorktreeHandle>;
+  agentWorktrees: Map<string, IsolationHandle>;
   agentSummaries: Map<string, AgentSummary>;
   commandRunner: CommandRunner | undefined;
   onEvent: ((event: SessionEvent) => void) | undefined;
   defaultModelId: string | undefined;
+  sourceControl: SourceControl;
+  customToolHandlers: Map<string, CustomToolHandler> | undefined;
 }
 
 async function emit(
@@ -123,12 +130,29 @@ async function emit(
 }
 
 async function executeDecision(
+  decision: AnyTool,
+  ctx: ExecutionContext,
+): Promise<void> {
+  const parsed = OrchestratorToolSchema.safeParse(decision);
+  if (parsed.success) {
+    await executeBuiltinTool(parsed.data, ctx);
+    return;
+  }
+  const handler = ctx.customToolHandlers?.get(decision.tool);
+  if (handler) {
+    const { tool: _tool, ...params } = decision;
+    await handler(params as Record<string, unknown>, (event) => emit(event, ctx));
+  }
+}
+
+async function executeBuiltinTool(
   decision: OrchestratorTool,
   ctx: ExecutionContext,
 ): Promise<void> {
   const {
     orchestratorSessionId, workingDir, sessionStore, contextStore,
-    harnessAdapters, roleStore, activeAgents, agentWorktrees, agentSummaries, commandRunner, onEvent,
+    harnessAdapters, roleStore, activeAgents, agentWorktrees, agentSummaries,
+    commandRunner, onEvent, sourceControl,
   } = ctx;
 
   switch (decision.tool) {
@@ -136,7 +160,6 @@ async function executeDecision(
       const adapter = harnessAdapters.get(decision.harness.type);
       if (!adapter) throw new Error(`No adapter for harness type: ${decision.harness.type}`);
 
-      // Load role and merge as defaults (explicit spec values take precedence)
       const role = decision.roleId && roleStore ? await roleStore.get(decision.roleId) : null;
 
       const harness: HarnessSpec = {
@@ -159,7 +182,6 @@ async function executeDecision(
         disallowedTools: decision.model.disallowedTools ?? role?.disallowedTools,
       };
 
-      // Create or fork the agent's own session
       const agentSessionSpec = decision.session;
       if (agentSessionSpec.forkFromId) {
         const sourceSession = await sessionStore.getSession(agentSessionSpec.forkFromId);
@@ -174,7 +196,6 @@ async function executeDecision(
         await sessionStore.createSession(agentSessionSpec.id, decision.task);
       }
 
-      // Fetch and prepend context based on scope
       let taskWithContext = decision.task;
       const contextScope = decision.context.scope;
       if (contextScope !== "none") {
@@ -189,18 +210,15 @@ async function executeDecision(
         }
       }
 
-      // Give each agent an isolated git worktree; fall back to shared dir if not in a git repo
-      const worktree = await createWorktree(workingDir, decision.agentId);
-      const agentWorkDir = worktree?.path ?? workingDir;
-      if (worktree) {
-        agentWorktrees.set(decision.agentId, worktree);
+      const isolation = await sourceControl.createIsolation(workingDir, decision.agentId);
+      const agentWorkDir = isolation?.path ?? workingDir;
+      if (isolation) {
+        agentWorktrees.set(decision.agentId, isolation);
       }
 
       const handle = await adapter.launch(decision.agentId, taskWithContext, { ...harness, workingDir: agentWorkDir }, model);
       activeAgents.set(decision.agentId, handle);
 
-      // Route agent events to both agent session and orchestrator session.
-      // Also track last text output and exit code for structured agent_result emission.
       let lastText = "";
       handle.onEvent((event: SessionEvent) => {
         void sessionStore.appendEvent(agentSessionSpec.id, event);
@@ -231,9 +249,9 @@ async function executeDecision(
         await handle.kill();
         activeAgents.delete(decision.agentId);
       }
-      const worktree = agentWorktrees.get(decision.agentId);
-      if (worktree) {
-        await worktree.remove();
+      const isolation = agentWorktrees.get(decision.agentId);
+      if (isolation) {
+        await isolation.remove();
         agentWorktrees.delete(decision.agentId);
       }
       break;
@@ -247,6 +265,9 @@ async function executeDecision(
       }
       try {
         await handle.waitForIdle(decision.timeoutMs);
+        if (handle.status === "waiting") {
+          break;
+        }
         const summary = agentSummaries.get(decision.agentId) ?? { lastText: "", exitCode: -1 };
         await emit({
           type: "agent_result",
@@ -262,18 +283,18 @@ async function executeDecision(
     }
 
     case "merge_agent_work": {
-      const worktree = agentWorktrees.get(decision.agentId);
-      if (!worktree) {
-        await emit({ type: "error", agentId: decision.agentId, message: `merge_agent_work: no worktree for agent`, timestamp: Date.now() }, ctx);
+      const isolation = agentWorktrees.get(decision.agentId);
+      if (!isolation) {
+        await emit({ type: "error", agentId: decision.agentId, message: `merge_agent_work: no isolated workspace for agent`, timestamp: Date.now() }, ctx);
         break;
       }
-      const { merged, output } = await mergeWorktree(workingDir, worktree.branch, decision.commitMessage);
+      const { merged, output } = await sourceControl.mergeIsolation(workingDir, isolation, decision.commitMessage);
       if (merged) {
-        await emit({ type: "text_output", agentId: decision.agentId, content: `Merged ${worktree.branch}: ${output}`, timestamp: Date.now() }, ctx);
-        await worktree.remove();
+        await emit({ type: "text_output", agentId: decision.agentId, content: `Merged agent ${decision.agentId} work: ${output}`, timestamp: Date.now() }, ctx);
+        await isolation.remove();
         agentWorktrees.delete(decision.agentId);
       } else {
-        await emit({ type: "error", agentId: decision.agentId, message: `Merge conflict on ${worktree.branch}: ${output}`, timestamp: Date.now() }, ctx);
+        await emit({ type: "error", agentId: decision.agentId, message: `Merge conflict for agent ${decision.agentId}: ${output}`, timestamp: Date.now() }, ctx);
       }
       break;
     }

@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { SessionEvent } from "../session/types.js";
 
-export const HarnessTypeSchema = z.enum(["claude-code", "codex", "opencode", "pi"]);
-export type HarnessType = z.infer<typeof HarnessTypeSchema>;
+export const HarnessTypeSchema = z.string();
+export type HarnessType = string;
 
 // Execution environment only — where and how the agent process runs.
 // LLM configuration belongs in ModelConfig, not here.
@@ -16,7 +16,7 @@ export const HarnessSpecSchema = z.object({
 
 export type HarnessSpec = z.infer<typeof HarnessSpecSchema>;
 
-export const AgentStatusSchema = z.enum(["starting", "running", "idle", "completed", "error"]);
+export const AgentStatusSchema = z.enum(["starting", "running", "idle", "waiting", "completed", "error"]);
 export type AgentStatus = z.infer<typeof AgentStatusSchema>;
 
 export interface AgentHandle {

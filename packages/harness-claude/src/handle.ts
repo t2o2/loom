@@ -1,6 +1,8 @@
-import { spawn, type ChildProcess } from "child_process";
+import type { ChildProcess } from "child_process";
 import type { AgentHandle, AgentStatus, SessionEvent } from "@loom/core";
 import { parseClaudeEvent } from "./parser.js";
+
+const CALLBACK_TOOL_NAME = "mcp__loom__ask_orchestrator";
 
 export class ClaudeAgentHandle implements AgentHandle {
   agentId: string;
@@ -10,12 +12,32 @@ export class ClaudeAgentHandle implements AgentHandle {
   private handlers: Array<(event: SessionEvent) => void> = [];
   private idleResolvers: Array<() => void> = [];
   private buffer = "";
+  private pendingReplyResolve: ((answer: string) => void) | null = null;
+  private bufferedReply: string | null = null;
 
   constructor(agentId: string, proc: ChildProcess) {
     this.agentId = agentId;
     this.proc = proc;
     this.attachStdout();
     this.attachExit();
+  }
+
+  getReply(): Promise<string> | null {
+    if (this.bufferedReply !== null) {
+      const answer = this.bufferedReply;
+      this.bufferedReply = null;
+      return Promise.resolve(answer);
+    }
+
+    if (this.status !== "waiting" || !this.pendingReplyResolve) return null;
+
+    return new Promise<string>((resolve) => {
+      const original = this.pendingReplyResolve!;
+      this.pendingReplyResolve = (answer: string) => {
+        original(answer);
+        resolve(answer);
+      };
+    });
   }
 
   private attachStdout(): void {
@@ -55,12 +77,38 @@ export class ClaudeAgentHandle implements AgentHandle {
 
     for (const event of result.sessionEvents) {
       this.emit(event);
+
+      if (event.type === "tool_call" && event.toolName === CALLBACK_TOOL_NAME) {
+        this.enterWaiting(event.toolInput as { question: string; context?: string });
+      }
     }
 
     if (result.isDone) {
       this.status = "idle";
       this.resolveIdle();
     }
+  }
+
+  private enterWaiting(input: { question: string; context?: string }): void {
+    this.status = "waiting";
+    this.pendingReplyResolve = null;
+    this.bufferedReply = null;
+
+    const replyPromise = new Promise<string>((resolve) => {
+      this.pendingReplyResolve = resolve;
+    });
+    // Keep the promise alive — the HTTP callback server will await getReply()
+    void replyPromise;
+
+    const questionEvent: SessionEvent = {
+      type: "agent_question",
+      agentId: this.agentId,
+      question: input.question,
+      context: input.context,
+      timestamp: Date.now(),
+    };
+    this.emit(questionEvent);
+    this.resolveIdle();
   }
 
   private emit(event: SessionEvent): void {
@@ -78,6 +126,16 @@ export class ClaudeAgentHandle implements AgentHandle {
   }
 
   async sendMessage(content: string): Promise<void> {
+    if (this.status === "waiting") {
+      this.bufferedReply = content;
+      if (this.pendingReplyResolve) {
+        this.pendingReplyResolve(content);
+        this.pendingReplyResolve = null;
+      }
+      this.status = "running";
+      return;
+    }
+
     const msg = JSON.stringify({
       type: "user",
       message: { role: "user", content },
@@ -102,7 +160,7 @@ export class ClaudeAgentHandle implements AgentHandle {
   }
 
   waitForIdle(timeoutMs = 120_000): Promise<void> {
-    if (this.status === "idle" || this.status === "completed") {
+    if (this.status === "idle" || this.status === "completed" || this.status === "waiting") {
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {

@@ -7,6 +7,7 @@ export const SessionEventTypeSchema = z.enum([
   "tool_result",
   "error",
   "agent_completed",
+  "agent_question",
   "user_message",
 ]);
 
@@ -51,6 +52,13 @@ export const SessionEventSchema = z.discriminatedUnion("type", [
     type: z.literal("agent_completed"),
     agentId: z.string(),
     exitCode: z.number(),
+    timestamp: z.number(),
+  }),
+  z.object({
+    type: z.literal("agent_question"),
+    agentId: z.string(),
+    question: z.string(),
+    context: z.string().optional(),
     timestamp: z.number(),
   }),
   z.object({
