@@ -16,10 +16,12 @@ Usage:
 
 Flags:
   --ui                     Open real-time web UI at http://localhost:4400
+  --tui                    Open terminal UI dashboard (inline TUI)
 
 Examples:
   loom "build a REST API for managing todos"
   loom --ui "build a REST API for managing todos"
+  loom --tui "build a REST API for managing todos"
   loom chat "help me debug this TypeScript project"
   loom list
   loom resume abc12345
@@ -28,7 +30,8 @@ Examples:
 async function main(): Promise<void> {
   const rawArgs = process.argv.slice(2);
   const ui = rawArgs.includes("--ui");
-  const args = rawArgs.filter((a) => a !== "--ui");
+  const tui = rawArgs.includes("--tui");
+  const args = rawArgs.filter((a) => a !== "--ui" && a !== "--tui");
   const cmd = args[0];
 
   if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
@@ -63,7 +66,7 @@ async function main(): Promise<void> {
 
   // Default: treat all args as a task
   const task = args.join(" ");
-  await cmdRun(task, { ui });
+  await cmdRun(task, { ui, tui });
 }
 
 main().catch((err: unknown) => {

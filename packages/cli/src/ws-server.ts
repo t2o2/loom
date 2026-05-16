@@ -19,6 +19,7 @@ export class LoomWsServer {
   private server: ReturnType<typeof createServer>;
   private wss: WebSocketServer;
   private queue: OrchestratorTool[] = [];
+  private paused = false;
 
   constructor(
     private readonly port: number,
@@ -47,6 +48,10 @@ export class LoomWsServer {
     return cmds;
   }
 
+  isPaused(): boolean {
+    return this.paused;
+  }
+
   broadcastSnapshot(snapshot: OrchestratorSnapshot): void {
     this.send({ type: "snapshot", snapshot });
   }
@@ -72,6 +77,10 @@ export class LoomWsServer {
           this.queue.push({ tool: "send_message", agentId: msg["agentId"], content: msg["content"] });
         } else if (msg["type"] === "kill_agent" && typeof msg["agentId"] === "string") {
           this.queue.push({ tool: "kill_agent", agentId: msg["agentId"] });
+        } else if (msg["type"] === "pause") {
+          this.paused = true;
+        } else if (msg["type"] === "resume") {
+          this.paused = false;
         }
       } catch {
         // ignore malformed
