@@ -3,6 +3,7 @@ import { cmdRun } from "./commands/run.js";
 import { cmdList } from "./commands/list.js";
 import { cmdResume } from "./commands/resume.js";
 import { cmdChat } from "./commands/chat.js";
+import { cmdProviders } from "./commands/providers.js";
 
 const HELP = `
 Loom — multi-agent coding orchestrator
@@ -12,6 +13,7 @@ Usage:
   loom chat <task>         Start an interactive chat session with an agent
   loom list                List past sessions
   loom resume <id>         Resume a past session (short ID prefix works)
+  loom providers           List available coding agents and their models
   loom help                Show this help
 
 Flags:
@@ -41,6 +43,11 @@ async function main(): Promise<void> {
 
   if (cmd === "list") {
     await cmdList();
+    return;
+  }
+
+  if (cmd === "providers") {
+    await cmdProviders();
     return;
   }
 
