@@ -14,15 +14,21 @@ Usage:
   loom resume <id>         Resume a past session (short ID prefix works)
   loom help                Show this help
 
+Flags:
+  --ui                     Open real-time web UI at http://localhost:4400
+
 Examples:
   loom "build a REST API for managing todos"
+  loom --ui "build a REST API for managing todos"
   loom chat "help me debug this TypeScript project"
   loom list
   loom resume abc12345
 `;
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
+  const rawArgs = process.argv.slice(2);
+  const ui = rawArgs.includes("--ui");
+  const args = rawArgs.filter((a) => a !== "--ui");
   const cmd = args[0];
 
   if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
@@ -57,7 +63,7 @@ async function main(): Promise<void> {
 
   // Default: treat all args as a task
   const task = args.join(" ");
-  await cmdRun(task);
+  await cmdRun(task, { ui });
 }
 
 main().catch((err: unknown) => {
