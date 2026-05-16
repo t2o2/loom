@@ -1,4 +1,4 @@
-import { runOrchestrator, assembleContextPrompt } from "@loom/core";
+import { runOrchestrator, assembleContextPrompt, DEFAULT_MAX_ITERATIONS } from "@loom/core";
 import { randomUUID } from "crypto";
 import { makeLoomDeps } from "../deps.js";
 import { printBanner, printEvent, printFinished } from "../printer.js";
@@ -26,7 +26,7 @@ export async function cmdResume(partialId: string): Promise<void> {
 
   const result = await runOrchestrator(resumeTask, orchestratorDeps, {
     workingDir: process.cwd(),
-    maxIterations: config.maxIterations ?? 100,
+    maxIterations: config.maxIterations ?? DEFAULT_MAX_ITERATIONS,
     sessionId: newId,
     onEvent: printEvent,
   });

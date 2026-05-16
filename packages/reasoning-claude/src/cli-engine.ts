@@ -1,6 +1,6 @@
 import { spawn } from "child_process";
 import type { ReasoningEngine, OrchestratorObservation, AnyTool, Role } from "@loom/core";
-import { OrchestratorToolSchema } from "@loom/core";
+import { OrchestratorToolSchema, DEFAULT_MAX_ITERATIONS } from "@loom/core";
 
 function runClaude(
   claudePath: string,
@@ -53,7 +53,7 @@ function buildSystemPrompt(config: ReasoningConfig, roles: Role[]): string {
   const testCmd = config.testCommand ?? "<test-command>";
   const modelId = config.defaultAgentModelId ?? config.defaultModelId ?? "<agent-model-id>";
   const harnessType = config.defaultHarnessType ?? "claude-code";
-  const maxIter = config.maxIterations ?? 100;
+  const maxIter = config.maxIterations ?? DEFAULT_MAX_ITERATIONS;
 
   const base = `You are Loom, a meta-orchestrator for coding agents.
 

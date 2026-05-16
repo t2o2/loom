@@ -36,13 +36,15 @@ export interface RunOptions {
   onEvent?: (event: SessionEvent) => void;
 }
 
+export const DEFAULT_MAX_ITERATIONS = 100;
+
 export async function runOrchestrator(
   task: string,
   deps: OrchestratorDeps,
   opts: RunOptions = {},
 ): Promise<string> {
   const { reasoning, sessionStore, contextStore, harnessAdapters } = deps;
-  const maxIterations = opts.maxIterations ?? 100;
+  const maxIterations = opts.maxIterations ?? DEFAULT_MAX_ITERATIONS;
   const workingDir = opts.workingDir ?? ".";
   const onEvent = opts.onEvent;
   const sourceControl = deps.sourceControl ?? null;
