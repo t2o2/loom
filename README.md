@@ -56,6 +56,12 @@ export default {
 # One-shot orchestrated task
 loom "build a REST API for managing todos"
 
+# With real-time web UI (opens http://localhost:4400 in your browser)
+loom --ui "build a REST API for managing todos"
+
+# With inline terminal dashboard
+loom --tui "build a REST API for managing todos"
+
 # Interactive chat with an agent
 loom chat "help me debug this TypeScript project"
 
@@ -65,6 +71,44 @@ loom list
 # Resume a session
 loom resume abc12345
 ```
+
+## Real-time Dashboard
+
+Loom ships two live monitoring modes for watching and controlling a running orchestration.
+
+### Terminal UI (`--tui`)
+
+`--tui` renders an inline Ink dashboard directly in your terminal — no browser required.
+
+```bash
+loom --tui "build a REST API for managing todos"
+```
+
+The dashboard shows a live agent table (agent ID, status, model, harness, last event), the current task, session metadata, and a command prompt.
+
+| Command | Action |
+|---|---|
+| `k <id>` | Kill the agent with that ID |
+| `m <id> <msg>` | Send a message to a running agent |
+| `p` | Pause the orchestrator loop |
+| `r` | Resume after pause |
+| `q` | Quit |
+
+### Web UI (`--ui`)
+
+`--ui` starts a local server on `http://localhost:4400` and opens it in your browser automatically.
+
+```bash
+loom --ui "build a REST API for managing todos"
+```
+
+The web UI shows:
+- **Left panel** — agent cards with a live status indicator, model/harness badges, an inline message field, and a Kill button per agent.
+- **Right panel** — a live event feed showing timestamped events (type, detail) as they stream in from the orchestrator.
+
+### Command bus
+
+Both modes share the same command bus. Messages sent from either the TUI or web UI are forwarded to the running orchestrator as `send_message` or `kill_agent` tool calls at the start of the next iteration. Pause/resume gates the orchestrator loop without terminating active agents.
 
 ## Configuration
 
@@ -109,6 +153,51 @@ Use `allowedModelIds` and `allowedHarnessTypes` to restrict what the orchestrato
 
 If the reasoning engine attempts to `launch_agent` with a disallowed model or harness, the orchestrator throws an error with a clear message listing the allowed values.
 
+### ZAI / Zhipu AI reasoning engine
+
+Loom supports [Zhipu AI](https://bigmodel.cn) (ZAI) GLM models — including GLM-4 and the GLM-5.1 (Z1) series — as the orchestrator's reasoning engine via `@loom/reasoning-zai`. The engine uses an OpenAI-compatible SDK pointed at Zhipu's API, so it works wherever the `openai` package works.
+
+Install the package and create a `loom.config.js`:
+
+```js
+import { ZaiReasoningEngine } from "@loom/reasoning-zai";
+
+export default {
+  reasoning: (roles) => new ZaiReasoningEngine(
+    undefined,         // reads ZAI_API_KEY or ZHIPU_API_KEY from env
+    "glm-z1-flash",    // GLM-5.1 (Z1 series); use "glm-4-flash" for GLM-4
+    30_000,            // per-request timeout in ms
+    roles,
+    {
+      defaultAgentModelId: "claude-sonnet-4-6",
+      defaultHarnessType: "claude-code",
+    }
+  ),
+};
+```
+
+Set your API key before running:
+
+```bash
+export ZAI_API_KEY="your-zhipu-api-key"
+loom "build a REST API for managing todos"
+```
+
+Get an API key at [bigmodel.cn/usercenter/apikeys](https://bigmodel.cn/usercenter/apikeys).
+
+**`ZaiReasoningEngine` constructor:**
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `apiKey` | `string \| undefined` | — | Reads `ZAI_API_KEY` or `ZHIPU_API_KEY` if omitted |
+| `modelId` | `string` | `"glm-4-flash"` | Model ID (e.g. `"glm-z1-flash"` for GLM-5.1) |
+| `timeoutMs` | `number` | `30000` | Per-request timeout in milliseconds |
+| `roles` | `Role[]` | `[]` | Role definitions injected into the system prompt |
+| `config.testCommand` | `string` | — | Test command for the `run_tests` tool |
+| `config.maxIterations` | `number` | `100` | Max orchestrator iterations |
+| `config.defaultAgentModelId` | `string` | — | Default model for launched agents |
+| `config.defaultHarnessType` | `string` | `"claude-code"` | Default harness for launched agents |
+
 ## Built-in Harnesses
 
 | Type | Package | CLI |
@@ -147,6 +236,8 @@ If the reasoning engine attempts to `launch_agent` with a disallowed model or ha
 | `@loom/runtime-docker` | Docker container runtime |
 | `@loom/presets` | Default role definitions |
 | `@loom/mcp-callback` | MCP callback server for agent↔orchestrator communication |
+| `@loom/loom-ui` | React + Tailwind web dashboard for real-time agent monitoring (`--ui`) |
+| `@loom/reasoning-zai` | Zhipu AI (ZAI) GLM reasoning engine |
 
 ## Development
 
