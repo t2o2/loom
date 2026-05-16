@@ -85,15 +85,17 @@ async function hasUncommittedChanges(worktreePath: string): Promise<boolean> {
 async function autoCommitWorktree(
   worktreePath: string,
   branch: string,
+  commitMessage?: string,
 ): Promise<{ committed: boolean; output: string }> {
   const hasChanges = await hasUncommittedChanges(worktreePath);
   if (!hasChanges) {
     return { committed: false, output: "No uncommitted changes" };
   }
+  const message = commitMessage ?? `loom: auto-commit agent work (${branch})`;
   try {
     await exec("git", ["add", "-A"], { cwd: worktreePath });
     const { stdout } = await exec(
-      "git", ["commit", "-m", `loom: auto-commit agent work (${branch})`, "--allow-empty"],
+      "git", ["commit", "-m", message, "--allow-empty"],
       { cwd: worktreePath },
     );
     return { committed: true, output: stdout };
@@ -112,7 +114,7 @@ async function mergeWorktree(
   // Auto-commit any uncommitted agent work before merging.
   // Agents often leave changes uncommitted; without this, git merge
   // reports "Already up to date" and the work is silently lost.
-  const autoCommit = await autoCommitWorktree(worktreePath, branch);
+  const autoCommit = await autoCommitWorktree(worktreePath, branch, commitMessage);
   if (autoCommit.committed) {
     // no-op: committed successfully
   } else if (autoCommit.output !== "No uncommitted changes") {
