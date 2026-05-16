@@ -6,7 +6,7 @@ import type { HarnessAdapter, OrchestratorDeps, ReasoningEngine } from "@loom/co
 import { ClaudeCodeAdapter } from "@loom/harness-claude";
 import { CodexAdapter, OpenCodeAdapter, PiAdapter } from "@loom/harness-oss";
 import { SqliteSessionStore, SqliteRoleStore } from "@loom/store-sqlite";
-import { LanceContextStore } from "@loom/store-lance";
+import { LanceContextStore, simpleEmbedding } from "@loom/store-lance";
 import { GitSourceControl } from "@loom/source-git";
 import { DEFAULT_ROLES } from "@loom/presets";
 import { ProcessCommandRunner } from "./command-runner.js";
@@ -30,7 +30,7 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
   mkdirSync(dataDir, { recursive: true });
 
   const sessionStore = new SqliteSessionStore(resolve(dataDir, "sessions.db"));
-  const contextStore = new LanceContextStore(resolve(dataDir, "context.lance"), config.embed);
+  const contextStore = new LanceContextStore(resolve(dataDir, "context.lance"), config.embed ?? simpleEmbedding);
   const roleStore = new SqliteRoleStore(resolve(dataDir, "roles.db"));
   await roleStore.seedDefaults(DEFAULT_ROLES);
 
