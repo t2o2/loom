@@ -237,16 +237,21 @@ function OrchestratorDetailPanel({ task, iterationCount, agents, onClose }: {
   );
 }
 
-function MessageInput({ sessionId, onSend, disabled }: {
-  sessionId: string;
+function MessageInput({ sessionId, onSend, onNewTask, disabled }: {
+  sessionId?: string;
   onSend: (sessionId: string, content: string) => void;
+  onNewTask: (content: string) => void;
   disabled: boolean;
 }) {
   const [msg, setMsg] = useState("");
 
   function handleSend() {
     if (msg.trim()) {
-      onSend(sessionId, msg.trim());
+      if (sessionId) {
+        onSend(sessionId, msg.trim());
+      } else {
+        onNewTask(msg.trim());
+      }
       setMsg("");
     }
   }
@@ -255,7 +260,7 @@ function MessageInput({ sessionId, onSend, disabled }: {
     <div className="shrink-0 border-t border-gray-700 bg-gray-800 p-3 flex gap-2">
       <input
         className="flex-1 rounded bg-gray-700 px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
-        placeholder="Message orchestrator…"
+        placeholder={sessionId ? "Message orchestrator…" : "Enter a task to start…"}
         value={msg}
         onChange={(e) => setMsg(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) handleSend(); }}
@@ -414,6 +419,10 @@ export function App() {
 
   function sendUserMessage(sessionId: string, content: string) {
     send({ type: "user_message", sessionId, content });
+  }
+
+  function sendNewTask(content: string) {
+    send({ type: "new_task", content });
   }
 
   function selectAgent(agentId: string) {
@@ -583,13 +592,12 @@ export function App() {
               )}
             </div>
           </main>
-          {snapshot && (
-            <MessageInput
-              sessionId={snapshot.sessionId}
-              onSend={sendUserMessage}
-              disabled={!connected}
-            />
-          )}
+          <MessageInput
+            sessionId={snapshot?.sessionId}
+            onSend={sendUserMessage}
+            onNewTask={sendNewTask}
+            disabled={!connected}
+          />
         </div>
       </div>
     </div>

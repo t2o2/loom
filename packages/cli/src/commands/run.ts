@@ -29,6 +29,7 @@ export interface RunOpts {
 }
 
 async function startUiServer(opts: RunOpts): Promise<void> {
+  const workingDir = process.cwd();
   const distDir = resolveUiDist();
   const useTui = opts.tui === true;
   const wsServer = new LoomWsServer(WS_PORT, distDir);
@@ -51,12 +52,44 @@ async function startUiServer(opts: RunOpts): Promise<void> {
     throw err;
   }
 
-  await new Promise<void>((resolve) => {
-    process.once("SIGINT", () => {
-      wsServer.close();
-      resolve();
-    });
+  // Load deps once; reused across multiple task runs in the same session.
+  const { orchestratorDeps, config, dataDir } = await makeLoomDeps(workingDir);
+  await bootstrapProjectContext(
+    orchestratorDeps.contextStore,
+    workingDir,
+    config.seedFiles,
+    resolve(dataDir, ".bootstrap-complete"),
+  );
+
+  let stopped = false;
+  process.once("SIGINT", () => {
+    stopped = true;
+    wsServer.close();
   });
+
+  while (!stopped) {
+    // Poll for a task submitted from the UI (200 ms cadence).
+    const task = await new Promise<string | null>((res) => {
+      const id = setInterval(() => {
+        if (stopped) { clearInterval(id); res(null); return; }
+        const tasks = wsServer.drainNewTasks();
+        if (tasks.length > 0) { clearInterval(id); res(tasks[0] ?? null); }
+      }, 200);
+    });
+
+    if (!task || stopped) break;
+
+    await runOrchestrator(task, orchestratorDeps, {
+      workingDir,
+      maxIterations: config.maxIterations ?? DEFAULT_MAX_ITERATIONS,
+      onEvent: (event) => wsServer.broadcastEvent(event),
+      onSnapshot: (snapshot) => wsServer.broadcastSnapshot(snapshot),
+      commandBus: wsServer,
+    });
+
+    // Signal the UI that the session is done so it clears state.
+    wsServer.broadcastReady();
+  }
 }
 
 export async function cmdRun(task: string, opts: RunOpts = {}): Promise<void> {
