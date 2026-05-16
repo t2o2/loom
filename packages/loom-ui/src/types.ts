@@ -22,9 +22,11 @@ export interface OrchestratorSnapshot {
 
 export type WsMessage =
   | { type: "snapshot"; snapshot: OrchestratorSnapshot }
-  | { type: "event"; event: SessionEvent };
+  | { type: "event"; event: SessionEvent }
+  | { type: "ready" };
 
 export type ClientCommand =
   | { type: "send_message"; agentId: string; content: string }
   | { type: "kill_agent"; agentId: string }
-  | { type: "user_message"; sessionId: string; content: string };
+  | { type: "user_message"; sessionId: string; content: string }
+  | { type: "new_task"; content: string };

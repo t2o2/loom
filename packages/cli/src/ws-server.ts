@@ -20,6 +20,7 @@ export class LoomWsServer {
   private wss: WebSocketServer;
   private queue: OrchestratorTool[] = [];
   private userMessageQueue: Array<{ sessionId: string; content: string }> = [];
+  private newTaskQueue: string[] = [];
   private paused = false;
 
   constructor(
@@ -55,6 +56,12 @@ export class LoomWsServer {
     return msgs;
   }
 
+  drainNewTasks(): string[] {
+    const tasks = this.newTaskQueue;
+    this.newTaskQueue = [];
+    return tasks;
+  }
+
   isPaused(): boolean {
     return this.paused;
   }
@@ -65,6 +72,10 @@ export class LoomWsServer {
 
   broadcastEvent(event: SessionEvent): void {
     this.send({ type: "event", event });
+  }
+
+  broadcastReady(): void {
+    this.send({ type: "ready" });
   }
 
   private send(msg: object): void {
@@ -90,6 +101,8 @@ export class LoomWsServer {
           this.paused = false;
         } else if (msg["type"] === "user_message" && typeof msg["sessionId"] === "string" && typeof msg["content"] === "string") {
           this.userMessageQueue.push({ sessionId: msg["sessionId"], content: msg["content"] });
+        } else if (msg["type"] === "new_task" && typeof msg["content"] === "string") {
+          this.newTaskQueue.push(msg["content"] as string);
         }
       } catch {
         // ignore malformed

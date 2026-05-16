@@ -42,6 +42,9 @@ export function useOrchestrator() {
             });
           } else if (msg.type === "event") {
             setEvents((prev) => [...prev.slice(-(MAX_EVENTS - 1)), msg.event]);
+          } else if (msg.type === "ready") {
+            setSnapshot(null);
+            setEvents([]);
           }
         } catch {
           // ignore malformed
