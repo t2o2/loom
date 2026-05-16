@@ -14,17 +14,20 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.27.0",
     "@loom/core": "workspace:*",
+    "@loom/loom-ui": "workspace:*",
     "@loom/harness-claude": "workspace:*",
     "@loom/harness-oss": "workspace:*",
-    "@loom/source-git": "workspace:*",
     "@loom/presets": "workspace:*",
     "@loom/reasoning-claude": "workspace:*",
     "@loom/reasoning-zai": "workspace:*",
-    "@loom/store-sqlite": "workspace:*",
+    "@loom/runtime-docker": "workspace:*",
+    "@loom/source-git": "workspace:*",
     "@loom/store-lance": "workspace:*",
-    "@loom/runtime-docker": "workspace:*"
+    "@loom/store-sqlite": "workspace:*",
+    "ws": "^8.20.1"
   },
   "devDependencies": {
+    "@types/ws": "^8.18.1",
     "typescript": "^5.5.0"
   },
   "description": "CLI entry point for Loom meta-orchestrator",

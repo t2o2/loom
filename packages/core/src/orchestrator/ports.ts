@@ -10,6 +10,26 @@ export interface OrchestratorObservation {
   iterationCount: number;
 }
 
+export interface AgentSnapshot {
+  agentId: string;
+  status: string;
+  modelId: string;
+  harnessType: string;
+  task: string;
+}
+
+export interface OrchestratorSnapshot {
+  sessionId: string;
+  task: string;
+  iterationCount: number;
+  activeAgents: AgentSnapshot[];
+  recentEvents: SessionEvent[];
+}
+
+export interface OrchestratorCommandBus {
+  drainCommands(): OrchestratorTool[];
+}
+
 // Open return type — built-in tools satisfy it; custom tools pass through as-is
 export type AnyTool = { tool: string } & Record<string, unknown>;
 

@@ -1,4 +1,4 @@
-import type { ReasoningEngine, OrchestratorObservation, CommandRunner, AnyTool, CustomToolHandler, IsolationHandle, SourceControl } from "./ports.js";
+import type { ReasoningEngine, OrchestratorObservation, CommandRunner, AnyTool, CustomToolHandler, IsolationHandle, SourceControl, OrchestratorSnapshot, AgentSnapshot, OrchestratorCommandBus } from "./ports.js";
 import type { OrchestratorTool } from "./tools.js";
 import { OrchestratorToolSchema } from "./tools.js";
 import type { SessionStore } from "../session/ports.js";
@@ -34,6 +34,8 @@ export interface RunOptions {
   workingDir?: string;
   sessionId?: string;
   onEvent?: (event: SessionEvent) => void;
+  onSnapshot?: (snapshot: OrchestratorSnapshot) => void;
+  commandBus?: OrchestratorCommandBus;
 }
 
 export const DEFAULT_MAX_ITERATIONS = 100;
@@ -58,6 +60,7 @@ export async function runOrchestrator(
   const activeAgents = new Map<string, AgentHandle>();
   const agentWorktrees = new Map<string, IsolationHandle>();
   const agentSummaries = new Map<string, AgentSummary>();
+  const agentSnapshots = new Map<string, AgentSnapshot>();
   let iterationCount = 0;
 
   let finishedNormally = false;
@@ -85,6 +88,19 @@ export async function runOrchestrator(
         iterationCount,
       };
 
+      opts.onSnapshot?.({
+        sessionId,
+        task,
+        iterationCount,
+        activeAgents: [...agentSnapshots.values()].map((s) => ({
+          ...s,
+          status: activeAgents.get(s.agentId)?.status ?? s.status,
+        })),
+        recentEvents,
+      });
+
+      const externalCommands = opts.commandBus?.drainCommands() ?? [];
+
       const decisions = await reasoning.decide(observation);
       const ctx = {
         orchestratorSessionId: sessionId,
@@ -96,6 +112,7 @@ export async function runOrchestrator(
         activeAgents,
         agentWorktrees,
         agentSummaries,
+        agentSnapshots,
         commandRunner: deps.commandRunner,
         onEvent,
         defaultModelId: deps.defaultModelId,
@@ -105,6 +122,9 @@ export async function runOrchestrator(
         generateId,
         customToolHandlers: deps.customToolHandlers,
       };
+      if (externalCommands.length > 0) {
+        await executeBatch(externalCommands, ctx);
+      }
       await executeBatch(decisions, ctx);
 
       const finishDecision = decisions.find((d) => d.tool === "finish");
@@ -163,6 +183,7 @@ interface ExecutionContext {
   activeAgents: Map<string, AgentHandle>;
   agentWorktrees: Map<string, IsolationHandle>;
   agentSummaries: Map<string, AgentSummary>;
+  agentSnapshots: Map<string, AgentSnapshot>;
   commandRunner: CommandRunner | undefined;
   onEvent: ((event: SessionEvent) => void) | undefined;
   defaultModelId: string | undefined;
@@ -214,7 +235,7 @@ async function executeBuiltinTool(
 ): Promise<void> {
   const {
     orchestratorSessionId, workingDir, sessionStore, contextStore,
-    harnessAdapters, roleStore, activeAgents, agentWorktrees, agentSummaries,
+    harnessAdapters, roleStore, activeAgents, agentWorktrees, agentSummaries, agentSnapshots,
     commandRunner, onEvent, sourceControl, generateId,
   } = ctx;
 
@@ -306,6 +327,13 @@ async function executeBuiltinTool(
 
       const handle = await adapter.launch(decision.agentId, taskWithContext, { ...harness, workingDir: agentWorkDir }, model);
       activeAgents.set(decision.agentId, handle);
+      agentSnapshots.set(decision.agentId, {
+        agentId: decision.agentId,
+        status: handle.status,
+        modelId: model.modelId,
+        harnessType: decision.harness.type,
+        task: decision.task,
+      });
 
       let lastText = "";
       handle.onEvent((event: SessionEvent) => {
@@ -337,6 +365,7 @@ async function executeBuiltinTool(
         await handle.kill();
         activeAgents.delete(decision.agentId);
       }
+      agentSnapshots.delete(decision.agentId);
       const isolation = agentWorktrees.get(decision.agentId);
       if (isolation) {
         await isolation.remove();

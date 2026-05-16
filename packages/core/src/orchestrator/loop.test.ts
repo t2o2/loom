@@ -750,6 +750,107 @@ describe("runOrchestrator", () => {
     expect(mergeError).toBeDefined();
   });
 
+  it("onSnapshot fires each iteration with the correct shape", async () => {
+    let step = 0;
+    const handle = makeAgentHandle("a1");
+
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        step++;
+        if (step === 1) {
+          return [{
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "do work",
+            harness: { type: "claude-code" as const, workingDir: "/tmp" },
+            model: { modelId: "claude-opus-4-6" },
+            session: { id: "s1" },
+            context: { scope: "none" as const },
+          }];
+        }
+        return [{ tool: "finish", summary: "done" }];
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn().mockResolvedValue(handle),
+    };
+
+    const snapshots: import("./ports.js").OrchestratorSnapshot[] = [];
+
+    await runOrchestrator("do work", {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+    }, {
+      onSnapshot: (s) => snapshots.push(s),
+    });
+
+    expect(snapshots.length).toBeGreaterThanOrEqual(2);
+    expect(snapshots[0]?.task).toBe("do work");
+    expect(snapshots[0]?.iterationCount).toBe(1);
+    // Second snapshot should show the launched agent
+    const withAgent = snapshots.find((s) => s.activeAgents.length > 0);
+    expect(withAgent).toBeDefined();
+    expect(withAgent?.activeAgents[0]?.agentId).toBe("a1");
+    expect(withAgent?.activeAgents[0]?.modelId).toBe("claude-opus-4-6");
+    expect(withAgent?.activeAgents[0]?.harnessType).toBe("claude-code");
+  });
+
+  it("commandBus.drainCommands tools are executed before reasoning decisions", async () => {
+    let step = 0;
+    const handle = makeAgentHandle("a1");
+    handle.sendMessage = vi.fn();
+
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        step++;
+        if (step === 1) {
+          return [{
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "do work",
+            harness: { type: "claude-code" as const, workingDir: "/tmp" },
+            model: { modelId: "claude-opus-4-6" },
+            session: { id: "s1" },
+            context: { scope: "none" as const },
+          }];
+        }
+        return [{ tool: "finish", summary: "done" }];
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn().mockResolvedValue(handle),
+    };
+
+    let drainCalled = false;
+    const commandBus = {
+      drainCommands: vi.fn().mockImplementation(() => {
+        if (!drainCalled && step >= 1) {
+          drainCalled = true;
+          return [{ tool: "send_message" as const, agentId: "a1", content: "hello from UI" }];
+        }
+        return [];
+      }),
+    };
+
+    await runOrchestrator("do work", {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+    }, {
+      commandBus,
+    });
+
+    expect(commandBus.drainCommands).toHaveBeenCalled();
+    expect(handle.sendMessage).toHaveBeenCalledWith("hello from UI");
+  });
+
   it("explicit merge_agent_work prevents duplicate auto-merge", async () => {
     let step = 0;
     const handle = makeAgentHandle("a1");
