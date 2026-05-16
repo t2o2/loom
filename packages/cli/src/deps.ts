@@ -5,7 +5,7 @@ import type { HarnessAdapter, OrchestratorDeps, ReasoningEngine } from "@loom/co
 import { ClaudeCodeAdapter } from "@loom/harness-claude";
 import { CodexAdapter, OpenCodeAdapter, PiAdapter } from "@loom/harness-oss";
 import { SqliteSessionStore, SqliteRoleStore } from "@loom/store-sqlite";
-import { LanceContextStore, simpleEmbedding } from "@loom/store-lance";
+import { LanceContextStore, simpleEmbedding, localEmbedding } from "@loom/store-lance";
 import { GitSourceControl } from "@loom/source-git";
 import { DEFAULT_ROLES } from "@loom/presets";
 import { ProcessCommandRunner } from "./command-runner.js";
@@ -57,7 +57,25 @@ export async function makeLoomDeps(workingDir = process.cwd()): Promise<LoomDeps
   ensureLoomGitignore(workingDir);
 
   const sessionStore = new SqliteSessionStore(resolve(dataDir, "sessions.db"));
-  const contextStore = new LanceContextStore(resolve(dataDir, "context.lance"), config.embed ?? simpleEmbedding);
+
+  // Probe the real semantic embedding model; fall back to the naive hash-based
+  // one if native modules (e.g. sharp) aren't available in this environment.
+  let defaultEmbed = config.embed;
+  if (!defaultEmbed) {
+    try {
+      await localEmbedding("probe");
+      defaultEmbed = localEmbedding;
+    } catch {
+      process.stderr.write(
+        "[loom] Warning: localEmbedding unavailable (missing native modules such as sharp); "
+        + "falling back to simpleEmbedding — vector search quality will be reduced.\n"
+        + "Run 'npm rebuild sharp' (or 'pnpm rebuild sharp') to enable semantic search.\n",
+      );
+      defaultEmbed = simpleEmbedding;
+    }
+  }
+
+  const contextStore = new LanceContextStore(resolve(dataDir, "context.lance"), defaultEmbed);
   const roleStore = new SqliteRoleStore(resolve(dataDir, "roles.db"));
   await roleStore.seedDefaults(DEFAULT_ROLES);
 

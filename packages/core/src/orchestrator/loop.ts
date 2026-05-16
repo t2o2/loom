@@ -122,6 +122,9 @@ export async function runOrchestrator(
   const agentSummaries = new Map<string, AgentSummary>();
   const agentSnapshots = new Map<string, AgentSnapshot>();
   let iterationCount = 0;
+  // Cached RAG snippets — refreshed only when the orchestrator is in the planning
+  // phase (first iteration or no active agents) to avoid per-turn embedding cost.
+  let cachedContextSnippets: string[] | undefined;
 
   let finishedNormally = false;
 
@@ -149,6 +152,16 @@ export async function runOrchestrator(
       }
 
       const recentEvents = (await sessionStore.getEvents(sessionId)).slice(-20);
+
+      // Refresh context snippets during the planning phase only (first iteration
+      // or all agents have finished) to avoid per-turn embedding inference cost.
+      if (iterationCount === 1 || activeAgents.size === 0) {
+        const ctxResults = await contextStore.query({ text: task, limit: 5 });
+        cachedContextSnippets = ctxResults.length > 0
+          ? ctxResults.map((r) => `[${r.kind}] ${r.content.slice(0, 500)}`)
+          : undefined;
+      }
+
       const observation: OrchestratorObservation = {
         sessionId,
         task,
@@ -158,6 +171,7 @@ export async function runOrchestrator(
         })),
         recentEvents,
         iterationCount,
+        ...(cachedContextSnippets && { contextSnippets: cachedContextSnippets }),
       };
 
       opts.onSnapshot?.({
@@ -526,6 +540,17 @@ async function executeBuiltinTool(
           summary: summary.lastText.slice(0, 1000),
           timestamp: Date.now(),
         }, ctx);
+        // Auto-index the agent's result so future sessions can retrieve it via
+        // semantic search instead of re-reading project files from scratch.
+        if (summary.lastText) {
+          void contextStore.store({
+            id: generateId(),
+            sessionId: orchestratorSessionId,
+            kind: "summary",
+            content: `Agent ${decision.agentId} (exit=${summary.exitCode}): ${summary.lastText.slice(0, 2000)}`,
+            createdAt: Date.now(),
+          });
+        }
       } catch {
         await emit({ type: "error", agentId: decision.agentId, message: `wait_for_agent: timed out after ${decision.timeoutMs}ms`, timestamp: Date.now() }, ctx);
       }

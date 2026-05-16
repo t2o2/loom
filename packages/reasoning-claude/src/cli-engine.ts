@@ -152,6 +152,13 @@ function buildPrompt(obs: OrchestratorObservation): string {
     }
   }
 
+  if (obs.contextSnippets?.length) {
+    lines.push("", "Relevant context from previous sessions:");
+    for (const snippet of obs.contextSnippets) {
+      lines.push(`  ${snippet}`);
+    }
+  }
+
   lines.push("", "Respond with a JSON array of one or more tool calls:");
   return lines.join("\n");
 }

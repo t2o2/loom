@@ -5,7 +5,7 @@ import type { ContextStore } from "@loom/core";
 
 const BOOTSTRAP_MARKER = "LOOM_BOOTSTRAP_COMPLETE";
 
-const DEFAULT_SEED_FILES: string[] = [];
+const DEFAULT_SEED_FILES: string[] = ["README.md", "package.json", "loom.config.json"];
 
 export async function bootstrapProjectContext(
   contextStore: ContextStore,
