@@ -45,11 +45,56 @@ async function createWorktree(baseDir: string, agentId: string): Promise<Worktre
   };
 }
 
+async function hasUncommittedChanges(worktreePath: string): Promise<boolean> {
+  try {
+    await exec("git", ["diff", "--quiet"], { cwd: worktreePath });
+    await exec("git", ["diff", "--cached", "--quiet"], { cwd: worktreePath });
+    // Also check untracked files
+    const { stdout } = await exec("git", ["ls-files", "--others", "--exclude-standard"], { cwd: worktreePath });
+    return stdout.trim().length > 0;
+  } catch {
+    // git diff --quiet exits with 1 when there are differences
+    return true;
+  }
+}
+
+async function autoCommitWorktree(
+  worktreePath: string,
+  branch: string,
+): Promise<{ committed: boolean; output: string }> {
+  const hasChanges = await hasUncommittedChanges(worktreePath);
+  if (!hasChanges) {
+    return { committed: false, output: "No uncommitted changes" };
+  }
+  try {
+    await exec("git", ["add", "-A"], { cwd: worktreePath });
+    const { stdout } = await exec(
+      "git", ["commit", "-m", `loom: auto-commit agent work (${branch})`, "--allow-empty"],
+      { cwd: worktreePath },
+    );
+    return { committed: true, output: stdout };
+  } catch (err) {
+    const output = err instanceof Error ? err.message : String(err);
+    return { committed: false, output };
+  }
+}
+
 async function mergeWorktree(
   baseDir: string,
+  worktreePath: string,
   branch: string,
   commitMessage?: string,
 ): Promise<{ merged: boolean; output: string }> {
+  // Auto-commit any uncommitted agent work before merging.
+  // Agents often leave changes uncommitted; without this, git merge
+  // reports "Already up to date" and the work is silently lost.
+  const autoCommit = await autoCommitWorktree(worktreePath, branch);
+  if (autoCommit.committed) {
+    // no-op: committed successfully
+  } else if (autoCommit.output !== "No uncommitted changes") {
+    return { merged: false, output: `Failed to auto-commit: ${autoCommit.output}` };
+  }
+
   const msg = commitMessage ?? `Merge agent work from ${branch}`;
   try {
     const { stdout } = await exec("git", ["merge", "--no-ff", branch, "-m", msg], { cwd: baseDir });
@@ -70,7 +115,7 @@ export class GitSourceControl implements SourceControl {
     handle: IsolationHandle,
     commitMessage?: string,
   ): Promise<{ merged: boolean; output: string }> {
-    const { branch } = handle as WorktreeHandle;
-    return mergeWorktree(baseDir, branch, commitMessage);
+    const { branch, path: worktreePath } = handle as WorktreeHandle;
+    return mergeWorktree(baseDir, worktreePath, branch, commitMessage);
   }
 }

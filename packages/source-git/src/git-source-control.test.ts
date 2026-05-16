@@ -1,0 +1,149 @@
+import { describe, expect, it, afterEach } from "vitest";
+import { execFile } from "child_process";
+import { promisify } from "util";
+import { mkdtempSync, rmSync, existsSync, writeFileSync, readFileSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
+import { GitSourceControl } from "./git-source-control.js";
+
+const exec = promisify(execFile);
+
+function makeTempDir(): string {
+  return mkdtempSync(join(tmpdir(), "loom-test-"));
+}
+
+async function initGitRepo(dir: string): Promise<void> {
+  await exec("git", ["init"], { cwd: dir });
+  await exec("git", ["config", "user.email", "test@loom.dev"], { cwd: dir });
+  await exec("git", ["config", "user.name", "Loom Test"], { cwd: dir });
+  // Create an initial commit so we have something to branch from
+  writeFileSync(join(dir, "README.md"), "# test repo\n");
+  await exec("git", ["add", "README.md"], { cwd: dir });
+  await exec("git", ["commit", "-m", "initial commit"], { cwd: dir });
+}
+
+describe("GitSourceControl", () => {
+  const cleanupDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of cleanupDirs) {
+      try { rmSync(dir, { recursive: true, force: true }); } catch { /* already gone */ }
+    }
+    cleanupDirs.length = 0;
+  });
+
+  function tempDir(): string {
+    const dir = makeTempDir();
+    cleanupDirs.push(dir);
+    return dir;
+  }
+
+  it("creates an isolation worktree", async () => {
+    const repo = tempDir();
+    await initGitRepo(repo);
+    const sc = new GitSourceControl();
+
+    // Use a unique agent ID to avoid worktree path collisions
+    const agentId = `test-${Date.now()}`;
+    const handle = await sc.createIsolation(repo, agentId);
+    expect(handle).not.toBeNull();
+    expect(handle!.path).toContain("loom-");
+
+    // The worktree should be a real directory
+    expect(existsSync(handle!.path)).toBe(true);
+
+    // Cleanup
+    await handle!.remove();
+    expect(existsSync(handle!.path)).toBe(false);
+  });
+
+  it("returns null when not a git repo", async () => {
+    const dir = tempDir();
+    const sc = new GitSourceControl();
+    const handle = await sc.createIsolation(dir, "test-agent");
+    expect(handle).toBeNull();
+  });
+
+  it("auto-commits uncommitted changes before merge", async () => {
+    const repo = tempDir();
+    await initGitRepo(repo);
+    const sc = new GitSourceControl();
+
+    const handle = await sc.createIsolation(repo, `impl-agent-${Date.now()}`);
+    expect(handle).not.toBeNull();
+
+    // Simulate agent work: write a file in the worktree WITHOUT committing
+    writeFileSync(join(handle!.path, "feature.ts"), "export const FEATURE = true;\n");
+
+    // Verify the worktree has uncommitted changes
+    const { stdout: statusBefore } = await exec("git", ["status", "--porcelain"], { cwd: handle!.path });
+    expect(statusBefore.trim()).toContain("feature.ts");
+
+    // Merge should auto-commit and succeed
+    const result = await sc.mergeIsolation(repo, handle!, "feat: new feature");
+    expect(result.merged).toBe(true);
+
+    // The file should now exist in the main repo
+    expect(existsSync(join(repo, "feature.ts"))).toBe(true);
+    expect(readFileSync(join(repo, "feature.ts"), "utf-8")).toContain("FEATURE = true");
+
+    // Cleanup
+    await handle!.remove();
+  });
+
+  it("merges already-committed agent work", async () => {
+    const repo = tempDir();
+    await initGitRepo(repo);
+    const sc = new GitSourceControl();
+
+    const handle = await sc.createIsolation(repo, `impl-agent-cm-${Date.now()}`);
+    expect(handle).not.toBeNull();
+
+    // Simulate agent that commits its own work
+    writeFileSync(join(handle!.path, "committed.ts"), "export const COMMITTED = true;\n");
+    await exec("git", ["add", "-A"], { cwd: handle!.path });
+    await exec("git", ["commit", "-m", "agent: implement feature"], { cwd: handle!.path });
+
+    const result = await sc.mergeIsolation(repo, handle!, "Merge committed agent work");
+    expect(result.merged).toBe(true);
+    expect(existsSync(join(repo, "committed.ts"))).toBe(true);
+
+    await handle!.remove();
+  });
+
+  it("merge succeeds when worktree has no changes", async () => {
+    const repo = tempDir();
+    await initGitRepo(repo);
+    const sc = new GitSourceControl();
+
+    const handle = await sc.createIsolation(repo, `impl-agent-no-${Date.now()}`);
+    expect(handle).not.toBeNull();
+
+    // No changes made — merge should still succeed ("Already up to date")
+    const result = await sc.mergeIsolation(repo, handle!);
+    expect(result.merged).toBe(true);
+
+    await handle!.remove();
+  });
+
+  it("auto-commits both modified and untracked files", async () => {
+    const repo = tempDir();
+    await initGitRepo(repo);
+    const sc = new GitSourceControl();
+
+    const handle = await sc.createIsolation(repo, `impl-agent-mx-${Date.now()}`);
+    expect(handle).not.toBeNull();
+
+    // Modify existing file
+    writeFileSync(join(handle!.path, "README.md"), "# modified by agent\n");
+    // Add new untracked file
+    writeFileSync(join(handle!.path, "new-file.ts"), "export const NEW = true;\n");
+
+    const result = await sc.mergeIsolation(repo, handle!);
+    expect(result.merged).toBe(true);
+    expect(readFileSync(join(repo, "README.md"), "utf-8")).toBe("# modified by agent\n");
+    expect(existsSync(join(repo, "new-file.ts"))).toBe(true);
+
+    await handle!.remove();
+  });
+});

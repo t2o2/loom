@@ -58,6 +58,8 @@ export async function runOrchestrator(
   const agentSummaries = new Map<string, AgentSummary>();
   let iterationCount = 0;
 
+  let finishedNormally = false;
+
   try {
     while (iterationCount < maxIterations) {
       iterationCount++;
@@ -96,14 +98,37 @@ export async function runOrchestrator(
       });
 
       if (decision.tool === "finish") {
+        finishedNormally = true;
         return typeof decision["summary"] === "string" ? decision["summary"] : "";
       }
     }
 
     return `Reached max iterations (${maxIterations}) without finishing.`;
   } finally {
-    for (const wt of agentWorktrees.values()) {
-      await wt.remove();
+    // Auto-merge any remaining agent worktrees back into the codebase
+    // before cleaning them up. This ensures work is never silently lost
+    // when the orchestrator finishes (or crashes) without explicit merge.
+    for (const [agentId, isolation] of agentWorktrees.entries()) {
+      if (sourceControl) {
+        try {
+          const { merged, output } = await sourceControl.mergeIsolation(
+            workingDir,
+            isolation,
+            `auto-merge: agent ${agentId} (orchestrator exit)`,
+          );
+          const event: SessionEvent = merged
+            ? { type: "text_output", agentId, content: `Auto-merged agent ${agentId} work: ${output}`, timestamp: Date.now() }
+            : { type: "error", agentId, message: `Auto-merge failed for agent ${agentId}: ${output}`, timestamp: Date.now() };
+          await sessionStore.appendEvent(sessionId, event);
+          onEvent?.(event);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          const event: SessionEvent = { type: "error", agentId, message: `Auto-merge error for agent ${agentId}: ${message}`, timestamp: Date.now() };
+          await sessionStore.appendEvent(sessionId, event);
+          onEvent?.(event);
+        }
+      }
+      await isolation.remove();
     }
   }
 }

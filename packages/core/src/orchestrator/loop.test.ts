@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { runOrchestrator } from "./loop.js";
 import type { OrchestratorDeps } from "./loop.js";
-import type { ReasoningEngine, OrchestratorObservation } from "./ports.js";
+import type { ReasoningEngine, OrchestratorObservation, SourceControl, IsolationHandle } from "./ports.js";
 import type { SessionStore } from "../session/ports.js";
 import type { ContextStore } from "../context/ports.js";
 import type { HarnessAdapter } from "../harness/ports.js";
@@ -392,5 +392,314 @@ describe("runOrchestrator", () => {
     const result = await runOrchestrator("task", deps);
     expect(result).toBe("done");
     expect(adapter.launch).toHaveBeenCalledOnce();
+  });
+
+  // --- Auto-merge tests ---
+
+  it("auto-merges remaining worktrees when finish is called without explicit merge", async () => {
+    let step = 0;
+    const handle = makeAgentHandle("a1");
+
+    const isolation: IsolationHandle = {
+      path: "/tmp/loom-a1-worktree",
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const sourceControl: SourceControl = {
+      createIsolation: vi.fn().mockResolvedValue(isolation),
+      mergeIsolation: vi.fn().mockResolvedValue({ merged: true, output: "Fast-forward" }),
+    };
+
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        step++;
+        if (step === 1) {
+          return {
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "do work",
+            harness: { type: "claude-code" as const, workingDir: "/tmp" },
+            model: { modelId: "claude-sonnet-4-6" },
+            session: { id: "s1" },
+            context: { scope: "none" as const },
+          };
+        }
+        // Step 2: wait for agent
+        if (step === 2) return { tool: "wait_for_agent", agentId: "a1", timeoutMs: 5000 };
+        // Step 3: finish WITHOUT calling merge_agent_work
+        return { tool: "finish", summary: "done without merge" };
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn().mockResolvedValue(handle),
+    };
+
+    const emittedEvents: SessionEvent[] = [];
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+      sourceControl,
+    };
+
+    const result = await runOrchestrator("task", deps, {
+      onEvent: (e) => emittedEvents.push(e),
+    });
+
+    expect(result).toBe("done without merge");
+    // Auto-merge should have been called since we never called merge_agent_work
+    expect(sourceControl.mergeIsolation).toHaveBeenCalledOnce();
+    expect(sourceControl.mergeIsolation).toHaveBeenCalledWith(
+      expect.any(String),
+      isolation,
+      expect.stringContaining("auto-merge"),
+    );
+    // Worktree should be cleaned up
+    expect(isolation.remove).toHaveBeenCalled();
+    // An auto-merge event should be emitted
+    const mergeEvent = emittedEvents.find(
+      (e) => e.type === "text_output" && "content" in e && (e as any).content.includes("Auto-merged"),
+    );
+    expect(mergeEvent).toBeDefined();
+  });
+
+  it("auto-merges remaining worktrees when max iterations is reached", async () => {
+    const isolation: IsolationHandle = {
+      path: "/tmp/loom-a1-worktree",
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const sourceControl: SourceControl = {
+      createIsolation: vi.fn().mockResolvedValue(isolation),
+      mergeIsolation: vi.fn().mockResolvedValue({ merged: true, output: "Fast-forward" }),
+    };
+
+    let launched = false;
+    const handle = makeAgentHandle("a1");
+
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        if (!launched) {
+          launched = true;
+          return {
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "do work",
+            harness: { type: "claude-code" as const, workingDir: "/tmp" },
+            model: { modelId: "claude-sonnet-4-6" },
+            session: { id: "s1" },
+            context: { scope: "none" as const },
+          };
+        }
+        // Never call merge or finish — just store context until max iterations
+        return { tool: "store_context", sessionId: "s1", kind: "note" as const, content: "thinking..." };
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn().mockResolvedValue(handle),
+    };
+
+    const emittedEvents: SessionEvent[] = [];
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+      sourceControl,
+    };
+
+    const result = await runOrchestrator("task", deps, {
+      maxIterations: 3,
+      onEvent: (e) => emittedEvents.push(e),
+    });
+
+    expect(result).toContain("max iterations");
+    expect(sourceControl.mergeIsolation).toHaveBeenCalledOnce();
+    expect(isolation.remove).toHaveBeenCalled();
+  });
+
+  it("auto-merge emits error event on merge failure but still cleans up worktree", async () => {
+    let step = 0;
+    const handle = makeAgentHandle("a1");
+
+    const isolation: IsolationHandle = {
+      path: "/tmp/loom-a1-worktree",
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const sourceControl: SourceControl = {
+      createIsolation: vi.fn().mockResolvedValue(isolation),
+      mergeIsolation: vi.fn().mockResolvedValue({
+        merged: false,
+        output: "CONFLICT (content): Merge conflict in src/index.ts",
+      }),
+    };
+
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        step++;
+        if (step === 1) {
+          return {
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "do work",
+            harness: { type: "claude-code" as const, workingDir: "/tmp" },
+            model: { modelId: "claude-sonnet-4-6" },
+            session: { id: "s1" },
+            context: { scope: "none" as const },
+          };
+        }
+        return { tool: "finish", summary: "done" };
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn().mockResolvedValue(handle),
+    };
+
+    const emittedEvents: SessionEvent[] = [];
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+      sourceControl,
+    };
+
+    await runOrchestrator("task", deps, {
+      onEvent: (e) => emittedEvents.push(e),
+    });
+
+    // Merge should have been attempted
+    expect(sourceControl.mergeIsolation).toHaveBeenCalledOnce();
+    // Worktree should still be cleaned up even though merge failed
+    expect(isolation.remove).toHaveBeenCalled();
+    // An error event for the merge failure should be emitted
+    const mergeError = emittedEvents.find(
+      (e) => e.type === "error" && "message" in e && (e as any).message.includes("Auto-merge failed"),
+    );
+    expect(mergeError).toBeDefined();
+  });
+
+  it("auto-merge emits error event on merge exception but still cleans up worktree", async () => {
+    let step = 0;
+    const handle = makeAgentHandle("a1");
+
+    const isolation: IsolationHandle = {
+      path: "/tmp/loom-a1-worktree",
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const sourceControl: SourceControl = {
+      createIsolation: vi.fn().mockResolvedValue(isolation),
+      mergeIsolation: vi.fn().mockRejectedValue(new Error("git not found")),
+    };
+
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        step++;
+        if (step === 1) {
+          return {
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "do work",
+            harness: { type: "claude-code" as const, workingDir: "/tmp" },
+            model: { modelId: "claude-sonnet-4-6" },
+            session: { id: "s1" },
+            context: { scope: "none" as const },
+          };
+        }
+        return { tool: "finish", summary: "done" };
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn().mockResolvedValue(handle),
+    };
+
+    const emittedEvents: SessionEvent[] = [];
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+      sourceControl,
+    };
+
+    await runOrchestrator("task", deps, {
+      onEvent: (e) => emittedEvents.push(e),
+    });
+
+    expect(sourceControl.mergeIsolation).toHaveBeenCalledOnce();
+    expect(isolation.remove).toHaveBeenCalled();
+    const mergeError = emittedEvents.find(
+      (e) => e.type === "error" && "message" in e && (e as any).message.includes("Auto-merge error"),
+    );
+    expect(mergeError).toBeDefined();
+  });
+
+  it("explicit merge_agent_work prevents duplicate auto-merge", async () => {
+    let step = 0;
+    const handle = makeAgentHandle("a1");
+
+    const isolation: IsolationHandle = {
+      path: "/tmp/loom-a1-worktree",
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const sourceControl: SourceControl = {
+      createIsolation: vi.fn().mockResolvedValue(isolation),
+      mergeIsolation: vi.fn().mockResolvedValue({ merged: true, output: "Fast-forward" }),
+    };
+
+    const reasoning: ReasoningEngine = {
+      async decide() {
+        step++;
+        if (step === 1) {
+          return {
+            tool: "launch_agent",
+            agentId: "a1",
+            task: "do work",
+            harness: { type: "claude-code" as const, workingDir: "/tmp" },
+            model: { modelId: "claude-sonnet-4-6" },
+            session: { id: "s1" },
+            context: { scope: "none" as const },
+          };
+        }
+        if (step === 2) return { tool: "wait_for_agent", agentId: "a1", timeoutMs: 5000 };
+        if (step === 3) return { tool: "merge_agent_work", agentId: "a1", commitMessage: "feat: done" };
+        return { tool: "finish", summary: "done" };
+      },
+    };
+
+    const adapter: HarnessAdapter = {
+      harnessType: "claude-code",
+      launch: vi.fn().mockResolvedValue(handle),
+    };
+
+    const emittedEvents: SessionEvent[] = [];
+    const deps: OrchestratorDeps = {
+      reasoning,
+      sessionStore: makeSessionStore(),
+      contextStore: makeContextStore(),
+      harnessAdapters: new Map([["claude-code", adapter]]),
+      sourceControl,
+    };
+
+    await runOrchestrator("task", deps, {
+      onEvent: (e) => emittedEvents.push(e),
+    });
+
+    // merge_agent_work was called explicitly, which removes the worktree from the map.
+    // The finally block should NOT call mergeIsolation again.
+    expect(sourceControl.mergeIsolation).toHaveBeenCalledOnce();
+    expect(isolation.remove).toHaveBeenCalled();
   });
 });
