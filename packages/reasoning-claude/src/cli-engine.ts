@@ -48,6 +48,8 @@ export interface ReasoningConfig {
   /** Deprecated alias kept for compatibility; prefer advisorModelId/defaultAgentModelId. */
   defaultModelId?: string;
   defaultHarnessType?: string;
+  /** Timeout for a single CLI invocation in ms. Default 180_000 (3 min). */
+  timeoutMs?: number;
 }
 
 function buildSystemPrompt(config: ReasoningConfig, roles: Role[]): string {
@@ -161,12 +163,14 @@ export class ClaudeCliReasoningEngine implements ReasoningEngine {
   private workingDir: string;
   private advisorModelId: string | undefined;
   private systemPrompt: string;
+  private timeoutMs: number;
 
   constructor(claudePath = "claude", workingDir = process.cwd(), roles: Role[] = [], config: ReasoningConfig = {}) {
     this.claudePath = claudePath;
     this.workingDir = workingDir;
     this.advisorModelId = config.advisorModelId ?? config.defaultModelId;
     this.systemPrompt = buildSystemPrompt(config, roles);
+    this.timeoutMs = config.timeoutMs ?? 180_000;
   }
 
   async decide(obs: OrchestratorObservation): Promise<AnyTool[]> {
@@ -189,7 +193,7 @@ export class ClaudeCliReasoningEngine implements ReasoningEngine {
           args,
           prompt,
           this.workingDir,
-          60_000,
+          this.timeoutMs,
         );
 
         // claude --output-format json emits a JSON array of events; find the result event
