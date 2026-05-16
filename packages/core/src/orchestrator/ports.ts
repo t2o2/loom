@@ -37,6 +37,8 @@ export type AnyTool = { tool: string } & Record<string, unknown>;
 
 export interface ReasoningEngine {
   decide(observation: OrchestratorObservation): Promise<AnyTool[]>;
+  /** Generate free-form text from a prompt. Used for conflict resolution and similar ad-hoc tasks. Optional — if not provided, conflicts fall back to -X theirs. */
+  generateText?(prompt: string): Promise<string>;
 }
 
 export type CustomToolHandler = (
@@ -55,13 +57,24 @@ export interface IsolationHandle {
   remove(): Promise<void>;
 }
 
+export interface MergeResult {
+  merged: boolean;
+  output: string;
+  /** Absolute paths to files with unresolved conflict markers (present when merged=false due to conflicts). */
+  conflicts?: string[];
+}
+
 export interface SourceControl {
   createIsolation(baseDir: string, agentId: string): Promise<IsolationHandle | null>;
   mergeIsolation(
     baseDir: string,
     handle: IsolationHandle,
     commitMessage?: string,
-  ): Promise<{ merged: boolean; output: string }>;
+  ): Promise<MergeResult>;
+  /** Complete a pending merge after external conflict resolution. Commits all staged changes. */
+  completeMerge(baseDir: string, commitMessage?: string): Promise<{ merged: boolean; output: string }>;
+  /** Abort a pending merge and restore the pre-merge state. */
+  abortMerge(baseDir: string): Promise<void>;
 }
 
 // Re-export for consumers who only import from ports

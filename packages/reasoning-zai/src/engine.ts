@@ -3,7 +3,7 @@ import type { ChatCompletionTool } from "openai/resources/chat/completions";
 import type { ReasoningEngine, OrchestratorObservation, AnyTool, Role } from "@loom/core";
 import { OrchestratorToolSchema, buildToolSchemas, DEFAULT_MAX_ITERATIONS } from "@loom/core";
 
-const ZAI_BASE_URL = "https://open.bigmodel.cn/api/paas/v4";
+const ZAI_BASE_URL = "https://api.z.ai/api/coding/paas/v4";
 
 export interface ZaiReasoningConfig {
   testCommand?: string;
@@ -159,7 +159,7 @@ export class ZaiReasoningEngine implements ReasoningEngine {
     if (!key) {
       throw new Error(
         "ZAI API key not found. Set ZAI_API_KEY or ZHIPU_API_KEY environment variable.\n" +
-        "Get your API key at: https://bigmodel.cn/usercenter/apikeys",
+        "Get your API key at: https://z.ai",
       );
     }
     this.client = new OpenAI({ apiKey: key, baseURL: ZAI_BASE_URL });

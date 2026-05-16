@@ -450,6 +450,8 @@ describe("runOrchestrator", () => {
     const sourceControl: SourceControl = {
       createIsolation: vi.fn().mockResolvedValue(isolation),
       mergeIsolation: vi.fn().mockResolvedValue({ merged: true, output: "Fast-forward" }),
+      completeMerge: vi.fn().mockResolvedValue({ merged: true, output: "ok" }),
+      abortMerge: vi.fn().mockResolvedValue(undefined),
     };
 
     const reasoning: ReasoningEngine = {
@@ -517,6 +519,8 @@ describe("runOrchestrator", () => {
     const sourceControl: SourceControl = {
       createIsolation: vi.fn().mockResolvedValue(isolation),
       mergeIsolation: vi.fn().mockResolvedValue({ merged: true, output: "Fast-forward" }),
+      completeMerge: vi.fn().mockResolvedValue({ merged: true, output: "Resolved" }),
+      abortMerge: vi.fn().mockResolvedValue(undefined),
     };
 
     let launched = false;
@@ -580,6 +584,8 @@ describe("runOrchestrator", () => {
         merged: false,
         output: "CONFLICT (content): Merge conflict in src/index.ts",
       }),
+      completeMerge: vi.fn().mockResolvedValue({ merged: true, output: "Resolved" }),
+      abortMerge: vi.fn().mockResolvedValue(undefined),
     };
 
     const reasoning: ReasoningEngine = {
@@ -641,6 +647,8 @@ describe("runOrchestrator", () => {
     const sourceControl: SourceControl = {
       createIsolation: vi.fn().mockResolvedValue(isolation),
       mergeIsolation: vi.fn().mockRejectedValue(new Error("git not found")),
+      completeMerge: vi.fn().mockResolvedValue({ merged: true, output: "Resolved" }),
+      abortMerge: vi.fn().mockResolvedValue(undefined),
     };
 
     const reasoning: ReasoningEngine = {
@@ -702,7 +710,10 @@ describe("runOrchestrator", () => {
       mergeIsolation: vi.fn().mockResolvedValue({
         merged: false,
         output: "CONFLICT (content): Merge conflict in src/index.ts",
+        conflicts: ["src/index.ts"],
       }),
+      completeMerge: vi.fn().mockResolvedValue({ merged: true, output: "Resolved" }),
+      abortMerge: vi.fn().mockResolvedValue(undefined),
     };
 
     const reasoning: ReasoningEngine = {
@@ -863,6 +874,8 @@ describe("runOrchestrator", () => {
     const sourceControl: SourceControl = {
       createIsolation: vi.fn().mockResolvedValue(isolation),
       mergeIsolation: vi.fn().mockResolvedValue({ merged: true, output: "Fast-forward" }),
+      completeMerge: vi.fn().mockResolvedValue({ merged: true, output: "Resolved" }),
+      abortMerge: vi.fn().mockResolvedValue(undefined),
     };
 
     const reasoning: ReasoningEngine = {

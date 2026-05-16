@@ -4,7 +4,7 @@ import { join } from "path";
 import { tmpdir } from "os";
 import { randomBytes } from "crypto";
 import { rmSync, existsSync } from "fs";
-import type { SourceControl, IsolationHandle } from "@loom/core";
+import type { SourceControl, IsolationHandle, MergeResult } from "@loom/core";
 
 const exec = promisify(execFile);
 
@@ -105,12 +105,21 @@ async function autoCommitWorktree(
   }
 }
 
+async function getConflictedFiles(baseDir: string): Promise<string[]> {
+  try {
+    const { stdout } = await exec("git", ["diff", "--name-only", "--diff-filter=U"], { cwd: baseDir });
+    return stdout.trim().split("\n").filter(Boolean).map(f => join(baseDir, f));
+  } catch {
+    return [];
+  }
+}
+
 async function mergeWorktree(
   baseDir: string,
   worktreePath: string,
   branch: string,
   commitMessage?: string,
-): Promise<{ merged: boolean; output: string }> {
+): Promise<{ merged: boolean; output: string; conflicts?: string[] }> {
   // Auto-commit any uncommitted agent work before merging.
   // Agents often leave changes uncommitted; without this, git merge
   // reports "Already up to date" and the work is silently lost.
@@ -143,27 +152,15 @@ async function mergeWorktree(
       }
     }
 
-    // 3. Merge conflict — abort and retry with -X theirs (prefer agent's changes)
+    // 3. Merge conflict — leave conflicted state for caller to resolve
     if (combinedOutput.includes("CONFLICT") || combinedOutput.includes("Merge conflict")) {
-      try {
-        await exec("git", ["merge", "--abort"], { cwd: baseDir });
-      } catch {
-        // ignore abort errors
-      }
-      try {
-        const { stdout } = await exec(
-          "git", ["merge", "--no-ff", branch, "-m", msg, "-X", "theirs"],
-          { cwd: baseDir },
-        );
-        return { merged: true, output: `Resolved conflicts (preferred agent changes): ${stdout}` };
-      } catch (theirsErr) {
-        const theirsOutput = theirsErr instanceof Error ? theirsErr.message : String(theirsErr);
-        try {
-          await exec("git", ["merge", "--abort"], { cwd: baseDir });
-        } catch {
-          // ignore
-        }
-        return { merged: false, output: `Merge conflict, auto-resolution with -X theirs failed: ${theirsOutput}` };
+      const conflicts = await getConflictedFiles(baseDir);
+      if (conflicts.length > 0) {
+        return {
+          merged: false,
+          output: `Merge conflict in ${conflicts.length} file(s): ${conflicts.map(f => f.replace(baseDir + "/", "")).join(", ")}`,
+          conflicts,
+        };
       }
     }
 
@@ -180,8 +177,36 @@ export class GitSourceControl implements SourceControl {
     baseDir: string,
     handle: IsolationHandle,
     commitMessage?: string,
-  ): Promise<{ merged: boolean; output: string }> {
+  ): Promise<MergeResult> {
     const { branch, path: worktreePath } = handle as WorktreeHandle;
     return mergeWorktree(baseDir, worktreePath, branch, commitMessage);
+  }
+
+  async completeMerge(baseDir: string, commitMessage?: string): Promise<{ merged: boolean; output: string }> {
+    const msg = commitMessage ?? "Merge (resolved conflicts)";
+    try {
+      await exec("git", ["add", "-A"], { cwd: baseDir });
+      const { stdout } = await exec("git", ["commit", "--no-edit"], { cwd: baseDir });
+      // Rename the merge commit if a custom message was provided
+      if (commitMessage) {
+        try {
+          await exec("git", ["commit", "--amend", "-m", msg], { cwd: baseDir });
+        } catch {
+          // amend is best-effort
+        }
+      }
+      return { merged: true, output: stdout };
+    } catch (err) {
+      const output = err instanceof Error ? err.message : String(err);
+      return { merged: false, output };
+    }
+  }
+
+  async abortMerge(baseDir: string): Promise<void> {
+    try {
+      await exec("git", ["merge", "--abort"], { cwd: baseDir });
+    } catch {
+      // not in a merge state — that's fine
+    }
   }
 }

@@ -199,7 +199,7 @@ describe("GitSourceControl", () => {
     await handle!.remove();
   });
 
-  it("resolves merge conflicts preferring agent changes", async () => {
+  it("reports conflicts without auto-resolving", async () => {
     const repo = tempDir();
     await initGitRepo(repo);
     const sc = new GitSourceControl();
@@ -223,13 +223,57 @@ describe("GitSourceControl", () => {
     await exec("git", ["add", "-A"], { cwd: repo });
     await exec("git", ["commit", "-m", "base: modify shared"], { cwd: repo });
 
-    // Merge should resolve the conflict by preferring agent changes (-X theirs)
-    const result = await sc.mergeIsolation(repo, handle!, "Merge with conflict resolution");
-    expect(result.merged).toBe(true);
-    expect(result.output).toContain("Resolved conflicts");
+    // Merge should report the conflict for external resolution
+    const result = await sc.mergeIsolation(repo, handle!, "Merge with conflict");
+    expect(result.merged).toBe(false);
+    expect(result.conflicts).toBeDefined();
+    expect(result.conflicts!.length).toBe(1);
+    expect(result.conflicts![0]).toContain("shared.ts");
 
-    // Agent's version should win
-    expect(readFileSync(join(repo, "shared.ts"), "utf-8")).toContain("agent change");
+    // Clean up the pending merge
+    await sc.abortMerge(repo);
+    await handle!.remove();
+  });
+
+  it("completeMerge finishes a pending merge after manual conflict resolution", async () => {
+    const repo = tempDir();
+    await initGitRepo(repo);
+    const sc = new GitSourceControl();
+
+    // Create diverging history
+    writeFileSync(join(repo, "shared.ts"), "export const VALUE = 1;\n");
+    await exec("git", ["add", "-A"], { cwd: repo });
+    await exec("git", ["commit", "-m", "add shared file"], { cwd: repo });
+
+    const handle = await sc.createIsolation(repo, `impl-agent-cm-${Date.now()}`);
+    expect(handle).not.toBeNull();
+
+    writeFileSync(join(handle!.path, "shared.ts"), "export const VALUE = 2; // agent\n");
+    await exec("git", ["add", "-A"], { cwd: handle!.path });
+    await exec("git", ["commit", "-m", "agent change"], { cwd: handle!.path });
+
+    writeFileSync(join(repo, "shared.ts"), "export const VALUE = 3; // base\n");
+    await exec("git", ["add", "-A"], { cwd: repo });
+    await exec("git", ["commit", "-m", "base change"], { cwd: repo });
+
+    // Start merge (will conflict)
+    const mergeResult = await sc.mergeIsolation(repo, handle!, "Merge agent");
+    expect(mergeResult.merged).toBe(false);
+    expect(mergeResult.conflicts).toBeDefined();
+
+    // Manually resolve the conflict (simulate AI resolution)
+    writeFileSync(join(repo, "shared.ts"), "export const VALUE = 2; // merged resolution\n");
+
+    // Complete the merge
+    const completeResult = await sc.completeMerge(repo, "Merge agent (conflict resolved)");
+    expect(completeResult.merged).toBe(true);
+
+    // File should have our resolved content
+    expect(readFileSync(join(repo, "shared.ts"), "utf-8")).toContain("merged resolution");
+
+    // Verify merge commit exists
+    const { stdout: log } = await exec("git", ["log", "--oneline", "-3"], { cwd: repo });
+    expect(log).toContain("Merge agent (conflict resolved)");
 
     await handle!.remove();
   });

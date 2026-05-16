@@ -1,11 +1,11 @@
 {
   "models": {
     "advisor": "glm-5.1",
-    "implementer": "claude-sonnet-4-6"
+    "implementer": "glm-5.1"
   },
   "reasoning": {
     "engine": "zai",
-    "defaultAgentModelId": "claude-sonnet-4-6",
+    "defaultAgentModelId": "glm-5.1",
     "defaultHarnessType": "claude-code",
     "timeoutMs": 120000
   },

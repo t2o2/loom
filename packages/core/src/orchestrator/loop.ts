@@ -1,4 +1,6 @@
 import { randomBytes } from "crypto";
+import { readFile, writeFile } from "fs/promises";
+import { join } from "path";
 import type { ReasoningEngine, OrchestratorObservation, CommandRunner, AnyTool, CustomToolHandler, IsolationHandle, SourceControl, OrchestratorSnapshot, AgentSnapshot, OrchestratorCommandBus } from "./ports.js";
 import type { OrchestratorTool } from "./tools.js";
 import { OrchestratorToolSchema } from "./tools.js";
@@ -40,6 +42,63 @@ export interface RunOptions {
 }
 
 export const DEFAULT_MAX_ITERATIONS = 100;
+
+/**
+ * Resolve merge conflicts by reading conflicted files and using the
+ * reasoning engine to produce merged content. Falls back to abort if
+ * the engine is unavailable or resolution fails.
+ */
+async function resolveConflictsWithReasoning(
+  baseDir: string,
+  conflictedPaths: string[],
+  reasoning: ReasoningEngine,
+  commitMessage?: string,
+): Promise<{ resolved: boolean; output: string }> {
+  if (!reasoning.generateText) {
+    return { resolved: false, output: "No generateText on reasoning engine — cannot resolve conflicts" };
+  }
+
+  const conflictDescriptions: string[] = [];
+  for (const filePath of conflictedPaths) {
+    try {
+      const content = await readFile(filePath, "utf-8");
+      conflictDescriptions.push(`--- ${filePath.replace(baseDir + "/", "")} ---\n${content}`);
+    } catch {
+      conflictDescriptions.push(`--- ${filePath.replace(baseDir + "/", "")} --- (could not read file)`);
+    }
+  }
+
+  const prompt = `You are resolving git merge conflicts for an AI coding orchestrator.
+Below are files with conflict markers (<<<<<, ======, >>>>>).
+The HEAD side is the base codebase. The branch side is the agent's work.
+Both sides may have valuable changes — merge them intelligently.
+
+For each file, output the COMPLETE resolved content.
+Format: a JSON object mapping relative file paths to their full resolved content.
+Example: { "src/file.ts": "resolved content here" }
+
+Conflicted files:
+${conflictDescriptions.join("\n\n")}`;
+
+  try {
+    const response = await reasoning.generateText(prompt);
+    // Extract JSON from the response — it might be wrapped in markdown code blocks
+    const jsonMatch = response.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return { resolved: false, output: `Resolution did not produce valid JSON: ${response.slice(0, 200)}` };
+    }
+    const resolved = JSON.parse(jsonMatch[0]);
+    for (const [relativePath, content] of Object.entries(resolved)) {
+      if (typeof content !== "string") continue;
+      const fullPath = relativePath.startsWith(baseDir) ? relativePath : join(baseDir, relativePath);
+      await writeFile(fullPath, content, "utf-8");
+    }
+    return { resolved: true, output: `Resolved ${Object.keys(resolved).length} file(s)` };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { resolved: false, output: `Conflict resolution failed: ${message}` };
+  }
+}
 
 export async function runOrchestrator(
   task: string,
@@ -132,6 +191,7 @@ export async function runOrchestrator(
         allowedModelIds: deps.allowedModelIds,
         allowedHarnessTypes: deps.allowedHarnessTypes,
         sourceControl,
+        reasoning,
         generateId,
         customToolHandlers: deps.customToolHandlers,
       };
@@ -156,17 +216,53 @@ export async function runOrchestrator(
       let mergeSucceeded = false;
       if (sourceControl) {
         try {
-          const { merged, output } = await sourceControl.mergeIsolation(
+          const mergeResult = await sourceControl.mergeIsolation(
             workingDir,
             isolation,
             `auto-merge: agent ${agentId} (orchestrator exit)`,
           );
-          mergeSucceeded = merged;
-          const event: SessionEvent = merged
-            ? { type: "text_output", agentId, content: `Auto-merged agent ${agentId} work: ${output}`, timestamp: Date.now() }
-            : { type: "error", agentId, message: `Auto-merge failed for agent ${agentId}: ${output}`, timestamp: Date.now() };
-          await sessionStore.appendEvent(sessionId, event);
-          onEvent?.(event);
+          const { merged, output, conflicts } = mergeResult;
+
+          if (merged) {
+            mergeSucceeded = true;
+          } else if (conflicts && conflicts.length > 0) {
+            // Attempt AI-powered conflict resolution
+            onEvent?.({ type: "orchestrator_status", status: "resolving_conflict", message: `Resolving merge conflicts for agent ${agentId}`, agentId, timestamp: Date.now() });
+            const resolution = await resolveConflictsWithReasoning(
+              workingDir, conflicts, reasoning,
+              `auto-merge: agent ${agentId} (conflict resolved)`,
+            );
+            if (resolution.resolved) {
+              const completeResult = await sourceControl.completeMerge(workingDir, `auto-merge: agent ${agentId} (conflict resolved)`);
+              if (completeResult.merged) {
+                mergeSucceeded = true;
+                const event: SessionEvent = { type: "text_output", agentId, content: `Auto-merged agent ${agentId} work (resolved ${conflicts.length} conflict(s))`, timestamp: Date.now() };
+                await sessionStore.appendEvent(sessionId, event);
+                onEvent?.(event);
+              } else {
+                await sourceControl.abortMerge(workingDir);
+                const event: SessionEvent = { type: "error", agentId, message: `Auto-merge conflict resolution failed for agent ${agentId}: ${completeResult.output}`, timestamp: Date.now() };
+                await sessionStore.appendEvent(sessionId, event);
+                onEvent?.(event);
+              }
+            } else {
+              await sourceControl.abortMerge(workingDir);
+              const event: SessionEvent = { type: "error", agentId, message: `Auto-merge conflict for agent ${agentId} (no resolution): ${output}`, timestamp: Date.now() };
+              await sessionStore.appendEvent(sessionId, event);
+              onEvent?.(event);
+            }
+          } else {
+            // Non-conflict failure
+            const event: SessionEvent = { type: "error", agentId, message: `Auto-merge failed for agent ${agentId}: ${output}`, timestamp: Date.now() };
+            await sessionStore.appendEvent(sessionId, event);
+            onEvent?.(event);
+          }
+
+          if (mergeSucceeded && !conflicts) {
+            const event: SessionEvent = { type: "text_output", agentId, content: `Auto-merged agent ${agentId} work: ${output}`, timestamp: Date.now() };
+            await sessionStore.appendEvent(sessionId, event);
+            onEvent?.(event);
+          }
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           const event: SessionEvent = { type: "error", agentId, message: `Auto-merge error for agent ${agentId}: ${message}`, timestamp: Date.now() };
@@ -203,6 +299,7 @@ interface ExecutionContext {
   allowedModelIds: string[] | undefined;
   allowedHarnessTypes: string[] | undefined;
   sourceControl: SourceControl | null;
+  reasoning: ReasoningEngine;
   generateId: () => string;
   customToolHandlers: Map<string, CustomToolHandler> | undefined;
 }
@@ -452,13 +549,31 @@ async function executeBuiltinTool(
         agentId: decision.agentId,
         timestamp: Date.now(),
       });
-      const { merged, output } = await sourceControl.mergeIsolation(workingDir, isolation, decision.commitMessage);
-      if (merged) {
-        await emit({ type: "text_output", agentId: decision.agentId, content: `Merged agent ${decision.agentId} work: ${output}`, timestamp: Date.now() }, ctx);
+      const mergeResult = await sourceControl.mergeIsolation(workingDir, isolation, decision.commitMessage);
+      if (mergeResult.merged) {
+        await emit({ type: "text_output", agentId: decision.agentId, content: `Merged agent ${decision.agentId} work: ${mergeResult.output}`, timestamp: Date.now() }, ctx);
         await isolation.remove();
         agentWorktrees.delete(decision.agentId);
+      } else if (mergeResult.conflicts && mergeResult.conflicts.length > 0) {
+        // Attempt AI-powered conflict resolution
+        onEvent?.({ type: "orchestrator_status", status: "resolving_conflict", message: `Resolving merge conflicts for ${decision.agentId}`, agentId: decision.agentId, timestamp: Date.now() });
+        const resolution = await resolveConflictsWithReasoning(workingDir, mergeResult.conflicts, ctx.reasoning, decision.commitMessage);
+        if (resolution.resolved) {
+          const completeResult = await sourceControl.completeMerge(workingDir, decision.commitMessage);
+          if (completeResult.merged) {
+            await emit({ type: "text_output", agentId: decision.agentId, content: `Merged agent ${decision.agentId} work (resolved ${mergeResult.conflicts.length} conflict(s))`, timestamp: Date.now() }, ctx);
+            await isolation.remove();
+            agentWorktrees.delete(decision.agentId);
+          } else {
+            await sourceControl.abortMerge(workingDir);
+            await emit({ type: "error", agentId: decision.agentId, message: `Merge conflict resolution failed for ${decision.agentId}: ${completeResult.output}`, timestamp: Date.now() }, ctx);
+          }
+        } else {
+          await sourceControl.abortMerge(workingDir);
+          await emit({ type: "error", agentId: decision.agentId, message: `Merge conflict for agent ${decision.agentId} (no resolution): ${resolution.output}`, timestamp: Date.now() }, ctx);
+        }
       } else {
-        await emit({ type: "error", agentId: decision.agentId, message: `Merge conflict for agent ${decision.agentId}: ${output}`, timestamp: Date.now() }, ctx);
+        await emit({ type: "error", agentId: decision.agentId, message: `Merge failed for agent ${decision.agentId}: ${mergeResult.output}`, timestamp: Date.now() }, ctx);
       }
       break;
     }

@@ -32,6 +32,14 @@ export function useOrchestrator() {
           const msg = JSON.parse(e.data as string) as WsMessage;
           if (msg.type === "snapshot") {
             setSnapshot(msg.snapshot);
+            // Seed event history from snapshot on first receipt so late-joining
+            // clients see prior events without waiting for the live stream.
+            setEvents((prev) => {
+              if (prev.length === 0 && msg.snapshot.recentEvents.length > 0) {
+                return msg.snapshot.recentEvents.slice(-MAX_EVENTS);
+              }
+              return prev;
+            });
           } else if (msg.type === "event") {
             setEvents((prev) => [...prev.slice(-(MAX_EVENTS - 1)), msg.event]);
           }
