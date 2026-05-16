@@ -136,8 +136,13 @@ export class ZaiReasoningEngine implements ReasoningEngine {
   ) {
     const key = apiKey
       ?? process.env["ZAI_API_KEY"]
-      ?? process.env["ZHIPU_API_KEY"]
-      ?? "";
+      ?? process.env["ZHIPU_API_KEY"];
+    if (!key) {
+      throw new Error(
+        "ZAI API key not found. Set ZAI_API_KEY or ZHIPU_API_KEY environment variable.\n" +
+        "Get your API key at: https://bigmodel.cn/usercenter/apikeys",
+      );
+    }
     this.client = new OpenAI({ apiKey: key, baseURL: ZAI_BASE_URL });
     this.modelId = modelId;
     this.timeoutMs = timeoutMs;
